@@ -9,19 +9,20 @@
 | **手元の Kubuntu に Windows 11 VM（QEMU/KVM）** | ブラウザでの設定カード操作・実機に近い環境 | 30〜60分・ディスク64GB（qcow2 実消費は約40GB） |
 | **実機/リモートデスクトップ** | 最終確認（インストール先・PATH・社内環境） | 要 Windows 機 |
 
-## 0. 現在の実測結果（自動テスト済み）
+## 0. 2026-12-04 時点の実測結果（自動テスト済み）
 
 GitHub Actions（Windows 実 runner と ubuntu-latest）で確認済み。CI は
 **2026-11-11 の `240fd66` で gitleaks / linux-tests / windows-smoke の 3 workflow が
 すべて green**（Windows 実機まわりは 2026-11-10 / windows-latest = Windows Server 2025 /
 Git for Windows 2.56.0.windows.4）。このフォローアップ commit でも CI が再実行されます。
-Linux ローカルの `node --test test/*.test.mjs` は 2026-11-11 時点で
-**111 tests / 107 pass / 0 fail / 4 skipped**（Windows 専用 4 件は skip）:
+Linux ローカルでは `test/host.test.mjs`（DSH を解決できる環境でのみ実行）を除く suite が
+**121 tests / 115 pass / 0 fail / 6 skipped**（Windows 専用 6 件は skip）。
+最新の件数は CI のログを正とする:
 
 | 検証 | 結果 |
 |---|---|
-| Linux CI（`.github/workflows/linux-tests.yml`） | **PASS（240fd66）** — ubuntu-latest でテスト一式（Windows 専用 4 件は skip）と `test/e2e.sh`（profile 合成・status route・認証・client bundle 配信）を実行 |
-| Windows live tests（`test/windows-live.test.mjs`） | **4/4 pass** — 実 Git Bash 検出、私有 executor による実実行、`BASH_ENV`、unconfined facts |
+| Linux CI（`.github/workflows/linux-tests.yml`） | **PASS（240fd66）** — ubuntu-latest でテスト一式（Windows 専用 6 件は skip）と `test/e2e.sh`（profile 合成・status route・認証・client bundle 配信）を実行 |
+| Windows live tests（`test/windows-live.test.mjs`） | **PASS** — 実 Git Bash 検出、私有 executor による実実行、`BASH_ENV`、unconfined facts、レジストリ候補 |
 | headless / TUI 構成（`test/host.test.mjs` の headless ケース） | **PASS** — Web ホストサービス無しでも `bash` ツールが登録され、実コマンドが通る（status route は登録されない） |
 | Web host E2E（`test/e2e-windows.sh`） | **PASS** — 加算型の合成（公式 `pwsh` 行が残存）、実 `dsh web` 起動、status route（`platform: win32` / 実 `bash.exe`）、client bundle 配信、未認証拒否 |
 | **設定カード（実ブラウザ）**（`test/browser-card.mjs`・Playwright + Edge headless） | **PASS** — 実 UI で Settings → Plugins → **Git Bash** を開き、検出パネルと 4 入力欄を確認 → タイムアウト変更して Save → profile patch に書き込み → **再読込後も値が復元** |

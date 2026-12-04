@@ -409,7 +409,7 @@ dsh plugin --profile web remove dsh-gitbash-win
 
 ```bash
 cd work/dsh-gitbash-win
-node --test test/*.test.mjs     # テスト一式（Linux では Windows 専用 4 件を skip）
+node --test test/*.test.mjs     # テスト一式（Linux では Windows 専用 6 件を skip）
 bash test/e2e.sh                # Linux: 一時 DSH_HOME で web を起動し、行の合成・status route・
                                 # client bundle 配信・未認証拒否まで検証（/bin/bash 使用）
 
@@ -424,7 +424,7 @@ Windows 実機側（`windows-smoke`）と gitleaks の完全スキャンは CI �
 **Windows 実機がない場合の検証方法は [docs/verification.md](docs/verification.md) を参照**:
 
 - **GitHub Actions `linux-tests`**（push/PR ごとに自動）: ubuntu-latest で
-  テスト一式（Linux では Windows 専用 4 件を skip）と `test/e2e.sh`（profile 合成・
+  テスト一式（Linux では Windows 専用 6 件を skip）と `test/e2e.sh`（profile 合成・
   status route・認証・client bundle 配信）を実行
 - **GitHub Actions `windows-smoke`**（Windows 機不要・push/PR ごとに自動）:
   実 Windows runner で「実 Git Bash の検出 → 私有 executor による実実行 →

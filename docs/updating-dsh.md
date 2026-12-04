@@ -38,7 +38,7 @@
 ```bash
 cd work/dsh-gitbash-win
 # 1) 対象 DSH 版を決めて、上の表の箇所を更新
-# 2) テスト（Linux では Windows 専用 4 件が skip される）
+# 2) テスト（Linux では Windows 専用 6 件が skip される）
 node --test test/*.test.mjs
 # 3) Linux の Web host E2E（一時 DSH_HOME を使う）
 bash test/e2e.sh
