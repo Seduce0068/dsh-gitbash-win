@@ -2,8 +2,8 @@ name: windows-smoke
 
 # Real Windows verification without owning a Windows machine.
 #
-# Runs on a GitHub-hosted windows-latest runner (Windows Server with Git for
-# Windows preinstalled) and drives the actual composition:
+# Runs on pull requests and manual dispatch (avoiding push-triggered 2x Windows
+# matrix billing on private Actions quota). Drives the actual composition:
 #   - installs each declared compatible DSH release from npm (matrix),
 #   - runs the Windows-only live tests (real Git Bash detection + real command
 #     execution through the private executor + BASH_ENV),
@@ -14,7 +14,6 @@ name: windows-smoke
 #     (confined-ok / fail-closed / acl-incompatible pass; UNEXPECTED fails the
 #     job). The probe never weakens policy: unconfined execution is refused.
 on:
-  push:
   pull_request:
   workflow_dispatch:
 
