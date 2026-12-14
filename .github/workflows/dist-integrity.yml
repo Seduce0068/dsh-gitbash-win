@@ -5,6 +5,7 @@ name: dist-integrity
 # publishing anything externally (no release / npm publish).
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

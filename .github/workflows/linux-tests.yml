@@ -1,10 +1,9 @@
 name: linux-tests
 
 # The plugin itself is Linux-testable (Windows-only detection is injected in
-# unit tests), so every push also runs the main node:test suite and the Linux
-# Web-host E2E here. windows-smoke covers the real-Windows half.
+# unit tests). Runs on pull requests and manual dispatch to avoid burning
+# private Actions minutes on duplicate push+PR matrix runs.
 on:
-  push:
   pull_request:
   workflow_dispatch:
 

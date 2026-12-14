@@ -1,6 +1,6 @@
 name: betterleaks
 
-# Secret scan for every push and pull request.
+# Secret scan for main pushes and pull requests.
 #
 # The scanner version AND its expected tarball SHA-256 are pinned in this
 # repository, so a compromised or replaced GitHub release asset cannot silently
@@ -8,6 +8,7 @@ name: betterleaks
 # checksum fetched from the same release.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
