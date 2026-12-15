@@ -44,7 +44,9 @@ jobs:
         run: |
           set -euo pipefail
           tarball="$RUNNER_TEMP/dist/dsh-gitbash-win-0.1.0.tgz"
-          tar -tzf "$tarball" | grep -E '^package/(package.json|scripts/check.sh|cordis.patch.yml)$'
+          for f in package/package.json package/scripts/check.sh package/cordis.patch.yml; do
+            tar -tzf "$tarball" | grep -qx "$f" || { echo "missing required tarball entry: $f" >&2; exit 1; }
+          done
           tar -xOzf "$tarball" package/package.json | grep -q '"0.2.2-rc.3": "compatible"'
 
       - name: Upload the verified tarball
