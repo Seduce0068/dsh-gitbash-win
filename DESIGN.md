@@ -8,7 +8,7 @@ Windows 上の DSH (DeepSeek Harness `0.2.2-rc.3`) で、エージェントの�
 - 対象サーフェス: Web / headless / TUI。行は `win32` で有効ならどのプロファイルでも
   `bash` ツールを追加する。status route は `webServer` がある時だけ登録し、設定カードは
   Web client のみ（`test/host.test.mjs` の headless ケースで固定）。
-- ライセンス: AGPL-3.0-or-later (`LICENSE`)。旧 MIT 本文と DSH パッケージの
+- ライセンス: AGPL-3.0-or-later (`LICENSE`)。DSH パッケージの
   実行時解決に関する注意は README のライセンス節と `THIRD_PARTY_NOTICES.md` に記載。
   ビルドなしの素の ESM JavaScript
   (Node >= 24.9.0 = DSH `0.2.2-rc.x` の要件、実績 Node 24)。
@@ -46,7 +46,7 @@ profile
             │         ├─ direct (danger-full-access): bash.exe -c <command>
             │         ├─ confined: ctx.sandbox.confine([gitbash,-c,cmd]) → 公式 ACL 経路
             │         └─ confined で runner 不能: SANDBOX_UNAVAILABLE で fail-closed
-            ├─ scope.plugin(公式 @deepseek-ai/dsh-tool-bash, {enableRunInBackground:true})
+            ├─ scope.plugin(公式 @deepseek-ai/dsh-tool-bash, {enableRunInBackground:true, promoteOnTimeout:true})
             │     └─ global tool "bash" (jobs/approval/render は公式と同一)
             ├─ ctx.inject(['systemPrompt']): routing 用 prompt section を追加
             └─ ctx.inject(['webServer','connection']): GET /dsh-gitbash-win/status
@@ -239,8 +239,7 @@ export async function hostImport(specifier) -> module  // キャッシュ付き�
   パッケージの実バージョンが実行中の DSH 本体（`@deepseek-ai/dsh`）と一致しなければ、
   ロード時に `DSH_HOST_MODULE_VERSION_MISMATCH` の明確なエラーで失敗する（`engines.dsh` の
   範囲内でも、別ビルドのコピーはクラス同一性が壊れるため既定で拒否）。`cordis` /
-  `schemastery` など DSH 本体以外のパッケージは対象外。実行中 DSH のバージョンを特定
-  できない場合はこのチェックをスキップする。オペレーターが内容を理解して明示的に許可
+  `schemastery` も検査対象とし、期待版は DSH 依存ツリーから読む。実行中 DSH のバージョンを特定できない場合も fail-closed で失敗する。オペレーターが内容を理解して明示的に許可
   する場合のみ `DSH_GITBASH_ALLOW_HOST_VERSION_MISMATCH=1` で上書きできる（信頼済み
   環境変数、通常は設定しない）。
 - オブジェクトは `Object.freeze` せず、実測した解決結果を `console.warn` しない (静かに)。
@@ -273,8 +272,7 @@ export function apply(ctx, config) {
 
 - `apply` は同期。top-level await で tool-bash module を取得しておく。
 - child plugin の mount は `scope.plugin(...)`。root `ctx.shell` には触らない。
-- 多重 mount 防止: cordis の二重 load は plugin-manager が防ぐ。同一 fiber 内で
-  既に mount 済みなら何もしない等は不要。
+- 多重 mount 防止: cordis の二重 load は plugin-manager が防ぐ。同一 fiber 内の再入はガードで防止する（実装参照）。
 - boot 時ログ (任意): platform 非対応/未検出なら `ctx.logger.warn(...)` を 1 回だけ。
   ただし検出 spawn は boot では行わず、初回実行/status 取得時に行う (起動を遅らせない)。
 
@@ -365,6 +363,11 @@ export function apply(ctx, config) {
         sandboxFallback: fail
         timeoutMs: 120000
         maxOutputBytes: 64000
+        # All nine schema fields are listed explicitly (schema.js: CONFIG_FIELD_DEFAULTS).
+        cwd: ''
+        maxTimeoutMs: 600000
+        maxSpillBytes: 67108864
+        graceMs: 3000
 ```
 
 - 行 id = configForms key = `gitbash-win`。

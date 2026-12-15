@@ -160,6 +160,7 @@ Move-Item (Join-Path $stage 'package') $dest -Force
 **リポジトリのフォルダから直接配置する場合**:
 
 ```powershell
+Remove-Item -Recurse -Force $dest -ErrorAction SilentlyContinue
 Copy-Item -Recurse -Force "C:\path\to\dsh-gitbash-win" $dest
 ```
 
@@ -423,16 +424,16 @@ Windows 実機側（`windows-smoke`）と gitleaks の完全スキャンは CI �
 
 **Windows 実機がない場合の検証方法は [docs/verification.md](docs/verification.md) を参照**:
 
-- **GitHub Actions `linux-tests`**（push/PR ごとに自動）: ubuntu-latest で
+- **GitHub Actions `linux-tests`**（pull_request と workflow_dispatch で実行。push では実行されない）: ubuntu-latest で
   テスト一式（Linux では Windows 専用 6 件を skip）と `test/e2e.sh`（profile 合成・
   status route・認証・client bundle 配信）を実行
-- **GitHub Actions `windows-smoke`**（Windows 機不要・push/PR ごとに自動）:
+- **GitHub Actions `windows-smoke`**（Windows 機不要。pull_request と workflow_dispatch で実行され、push では実行されない）:
   実 Windows runner で「実 Git Bash の検出 → 私有 executor による実実行 →
   実 `dsh web` への組込み → status route → client bundle 配信」を検証。
   さらに **Playwright + Edge で設定カードを実際に開き、値を保存して再読込後に
   永続化を確認**（CI 実測: PASS）。ACL サンドボックスとの組み合わせは **ブロッキング**の
-  診断で記録（`UNEXPECTED` なら CI 失敗。`confined-ok` / `fail-closed` /
-  `acl-incompatible` は成功扱い、いずれもコマンド未実行の fail-closed を確認）。
+  診断で記録（`UNEXPECTED` なら CI 失敗。`confined-ok` は制限下でコマンドが実際に実行され内側書き込み成功・外側拒否を確認した結果、`fail-closed` /
+  `acl-incompatible` はコマンド未実行の fail-closed を確認した結果で、いずれも成功扱い）。
   失敗時は `browser-card-failure` アーティファクト（スクリーンショット）が残ります
 - **手元の Kubuntu に Windows 11 評価版 VM（QEMU/KVM）**: ブラウザでの設定カード操作まで確認
 - Windows 専用テスト（実機/VM/CI 用）: `node --test test/windows-live.test.mjs`、

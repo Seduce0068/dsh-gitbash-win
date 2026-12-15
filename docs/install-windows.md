@@ -37,6 +37,18 @@ Test-Path "C:\Program Files\Git\bin\bash.exe"
 
 ---
 
+
+### 配置前の完全性検証（SHA-256）
+
+配置前に必ず `SHA256SUMS` と照合してください（README と同一手順）。不一致の場合は中止してください。
+
+```powershell
+$line = Get-Content .\SHA256SUMS | Select-String 'dsh-gitbash-win-0.1.0.tgz'
+$expected = ($line.ToString() -split '\s+')[0].ToLowerInvariant()
+$actual = (Get-FileHash -Algorithm SHA256 .\dsh-gitbash-win-0.1.0.tgz).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw "SHA-256 mismatch: expected=$expected actual=$actual" }
+```
+
 ## 1. プラグインを配置する
 
 ### 1-A. `dsh plugin add`（推奨）
@@ -89,6 +101,7 @@ Move-Item (Join-Path $stage 'package') $dest -Force
 **フォルダから直接配置する場合**:
 
 ```powershell
+Remove-Item -Recurse -Force $dest -ErrorAction SilentlyContinue
 Copy-Item -Recurse -Force "C:\Tools\dsh-gitbash-win" $dest
 ```
 

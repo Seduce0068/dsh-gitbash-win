@@ -134,8 +134,7 @@ DSH の read/write/edit/glob/grep などのファイルツールは `dsh-fs-sand
 - `@deepseek-ai/dsh-*` パッケージの実バージョンが実行中の DSH 本体と不一致の場合は、
   既定でロードを失敗させます（`DSH_HOST_MODULE_VERSION_MISMATCH`）。オペレーターが
   明示的に許可する場合のみ `DSH_GITBASH_ALLOW_HOST_VERSION_MISMATCH=1` で上書きできます
-  （信頼済み環境変数。通常は設定しないでください）。実行中 DSH のバージョンを特定
-  できない場合はこのチェックをスキップします。
+  （信頼済み環境変数。通常は設定しないでください）。実行中 DSH のバージョンを特定できない場合も fail-closed で失敗します。
 - 管理者権限・サービス変更・レジストリ書き込みは行いません。
 
 ## 8. 環境変数・credential
