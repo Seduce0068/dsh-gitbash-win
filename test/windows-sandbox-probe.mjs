@@ -84,7 +84,7 @@ const toPosix = (path) =>
 const insideFile = join(workspace, 'inside.txt')
 
 /** MSYS/bash crash codes observed when a restricted token breaks CRT init. */
-const KNOWN_RESTRICTED_TOKEN_CRASHES = new Set([0xc0000142, 0xc0000005, 0xc00000fd].map((code) => code >>> 0))
+import { isRestrictedTokenShellCrash } from '../lib/executor.js'
 const asUnsigned = (exitCode) => (Number.isInteger(exitCode) ? exitCode >>> 0 : undefined)
 
 let outcome
@@ -120,7 +120,7 @@ try {
 
   if (insideOk && outsideDenied) {
     outcome = 'confined-ok'
-  } else if (!insideOk && KNOWN_RESTRICTED_TOKEN_CRASHES.has(confinedExit)) {
+  } else if (!insideOk && isRestrictedTokenShellCrash(confinedExit)) {
     outcome = 'acl-incompatible'
     console.log(`ACL probe: Git Bash crashed during initialization under the ACL restricted token (exit 0x${confinedExit.toString(16)}); no command ran (fail-safe)`)
   } else {
