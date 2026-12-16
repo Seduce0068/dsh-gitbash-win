@@ -100,7 +100,16 @@ test('isWslAlias rejects System32 and WindowsApps bash aliases', () => {
   assert.equal(isWslAlias(undefined, env), false)
   // A custom Windows root is honored, and a non-default root still matches its own System32.
   assert.equal(isWslAlias('D:\\Win\\System32\\bash.exe', { SystemRoot: 'D:\\Win' }), true)
+  assert.equal(isWslAlias('D:\\Win\\System32', { SystemRoot: 'D:\\Win' }), true)
+  assert.equal(isWslAlias('D:\\Win\\System32\\bash.exe', { SYSTEMROOT: 'D:\\Win' }), true)
   assert.equal(isWslAlias('E:\\Tools\\bash.exe', { SystemRoot: 'D:\\Win' }), false)
+  // Dot segments, Sysnative redirection, quotes, and extended-length prefixes must not bypass the guard.
+  assert.equal(isWslAlias('C:\\Windows\\.\\System32\\bash.exe', env), true)
+  assert.equal(isWslAlias('C:\\Windows\\Temp\\..\\System32\\bash.exe', env), true)
+  assert.equal(isWslAlias('C:\\Windows\\Sysnative\\bash.exe', env), true)
+  assert.equal(isWslAlias('"C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps"', env), true)
+  assert.equal(isWslAlias('\\\\?\\D:\\Win\\System32\\bash.exe', { SystemRoot: 'D:\\Win' }), true)
+  assert.equal(isWslAlias('C:\\Windows\\System32\\..\\Git\\bin\\bash.exe', env), false)
 })
 
 test('candidateBashPaths lists Windows candidates in documented priority order', () => {
