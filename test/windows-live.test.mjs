@@ -141,7 +141,7 @@ test('the explicit unconfined fallback labels its sandbox facts and hides the mo
     assert.equal(result.exitCode, 0, `stderr: ${result.stderr.text}`)
     assert.match(result.stdout.text, /fallback-ok/)
     assert.equal(result.sandbox?.enforcement, 'unconfined')
-    assert.equal(result.sandbox?.mode, 'workspace-write')
+    assert.equal(result.sandbox?.mode, undefined, 'no unenforced confinement mode is advertised')
     assert.equal(result.sandbox?.denied, false)
   } finally {
     await root.fiber.dispose()
