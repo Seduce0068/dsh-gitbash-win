@@ -391,7 +391,7 @@ dsh plugin --profile web remove dsh-gitbash-win
 | カードで「未検出」のまま | WSL の `bash.exe`（System32）は意図的に拒否。Git for Windows の `...\Git\bin\bash.exe` を指定 |
 | `SANDBOX_UNAVAILABLE` | 上記[サンドボックス](#サンドボックスと権限重要)の 3 択を参照 |
 | 文字化けする | Git Bash 自体は UTF-8 ですが、bash から呼んだネイティブ Windows プログラムの出力コードページは変換しません。プログラム側の UTF-8 オプションを使ってください |
-| 再検出しても古い結果 | ①カードの「再検出」は毎回キャッシュを無視して再探索します。②それでも古い場合は 15 秒待つ（実行側の検出キャッシュは否定結果のみ 15 秒で失効）。③カードで `bashPath` を明示指定。④最後の手段として DSH 再起動、の順で確認 |
+| 再検出しても古い結果 | ①status route の「再検出」は連打によるプロセス起動 DoS を防ぐためプロセス内キャッシュを経由します（成功時は実行ファイルの存在を再検証、否定結果は 15 秒で自動失効）。②Git for Windows を新規導入した直後は 15 秒待ってから再検出してください。③カードで `bashPath` を明示指定。④最後の手段として DSH 再起動、の順で確認 |
 | カードに「検出状態を取得できませんでした」 | セッション切れなどで status route が 401/403 を返しています。ページを再読込し、必要なら再ログインしてください |
 | Save が受け付けられない | 設定の revision 競合など。カードを再読込して最新値を確認してから再保存してください |
 
@@ -414,13 +414,13 @@ node --test test/*.test.mjs     # テスト一式（Linux では Windows 専用 
 bash test/e2e.sh                # Linux: 一時 DSH_HOME で web を起動し、行の合成・status route・
                                 # client bundle 配信・未認証拒否まで検証（/bin/bash 使用）
 
-bash scripts/check.sh           # 上記をまとめて実行（構文 → 単体テスト → E2E → 任意で gitleaks）
+bash scripts/check.sh           # 上記をまとめて実行（構文 → 単体テスト → E2E → 任意で betterleaks / gitleaks）
 bash scripts/check.sh --fast    # E2E を省略（単体テストまで。SKIP_E2E=1 でも同じ）
 ```
 
 `scripts/check.sh` は CI の Linux 側（`linux-tests`）と同じ範囲をローカルで再現します。
-Windows 実機側（`windows-smoke`）と gitleaks の完全スキャンは CI が正です
-（gitleaks 未導入の環境では警告してスキップします）。
+Windows 実機側（`windows-smoke`）と Betterleaks の完全スキャンは CI が正です
+（betterleaks / gitleaks 未導入の環境では警告してスキップします）。
 
 **Windows 実機がない場合の検証方法は [docs/verification.md](docs/verification.md) を参照**:
 
@@ -443,12 +443,12 @@ Windows 実機側（`windows-smoke`）と gitleaks の完全スキャンは CI �
   `BROWSER_CARD=1 bash test/e2e.sh`（Linux）/
   `BROWSER_CARD=1 bash test/e2e-windows.sh`（Windows）
 
-### 秘密情報スキャン（Gitleaks）
+### 秘密情報スキャン（Betterleaks / Gitleaks）
 
-- **CI**: `.github/workflows/gitleaks.yml` が push / PR ごとに
-  gitleaks `8.30.1`（tarball の期待 SHA-256 をワークフロー側に固定して照合してから
-  実行）で **全 git 履歴 + 作業ツリー**をスキャンし、検出時はジョブを失敗させます。
-- **ローカル（任意）**: gitleaks をインストールしてコミット前フックを有効化:
+- **CI**: `.github/workflows/gitleaks.yml`（ジョブ名 `betterleaks`）が push / PR ごとに
+  **Betterleaks `1.10.1`**（tarball の期待 SHA-256 をワークフロー側に固定して照合してから
+  実行）で **全 git 履歴**をスキャンし、検出時はジョブを失敗させます（`--no-banner --redact`）。
+- **ローカル（任意）**: Betterleaks（主）または Gitleaks（補助）をインストールしてコミット前フックを有効化:
 
   ```bash
   git config core.hooksPath .githooks   # staged の変更をコミット前にスキャン
@@ -456,8 +456,9 @@ Windows 実機側（`windows-smoke`）と gitleaks の完全スキャンは CI �
   # pre-commit install
   ```
 
-  gitleaks 未インストールの環境では警告してスキップします（CI 側が必ずスキャンします）。
-  手動実行は `gitleaks git --no-banner --redact .`。
+  未インストールの環境では警告してスキップします（CI 側が必ずスキャンします）。
+  手動実行は `npm run scan:secrets`（`betterleaks git --no-banner --redact .`）、
+  作業ツリーの補助スキャンは `gitleaks dir --no-banner --redact .`。
 
 ---
 

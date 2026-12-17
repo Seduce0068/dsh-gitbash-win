@@ -708,3 +708,40 @@ test('a memoized success is revalidated and replaced when the executable disappe
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('candidateBashPaths honours Windows env variables regardless of key casing', () => {
+  const env = {
+    PROGRAMFILES: 'D:\\PF',
+    'programfiles(x86)': 'D:\\PF86',
+    programw6432: 'D:\\PF64',
+    LocalAppData: 'D:\\Users\\u\\AppData\\Local',
+    path: 'D:\\CustomGit\\cmd',
+  }
+  const candidates = candidateBashPaths({ platform: 'win32', env })
+  assert.ok(candidates.includes('D:\\PF\\Git\\bin\\bash.exe'))
+  assert.ok(candidates.includes('D:\\PF86\\Git\\bin\\bash.exe'))
+  assert.ok(candidates.includes('D:\\PF64\\Git\\bin\\bash.exe'))
+  assert.ok(candidates.includes('D:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe'))
+  assert.ok(candidates.includes('D:\\CustomGit\\cmd\\bash.exe'))
+  assert.ok(candidates.includes('D:\\CustomGit\\bin\\bash.exe'))
+})
+
+test('resolveGitBash memoization normalizes Windows env key casing', async () => {
+  clearDetectionCache()
+  const fs = stubFs([PF_BASH])
+  const { probe, calls } = stubProbe([PF_BASH])
+  const registryQuery = async () => []
+  const envA = { ProgramFiles: PROGRAM_FILES, PATH: `${PROGRAM_FILES}\\Git\\cmd`, SystemRoot: 'C:\\Windows' }
+  const envB = { PROGRAMFILES: PROGRAM_FILES, path: `${PROGRAM_FILES}\\Git\\cmd`, SYSTEMROOT: 'C:\\Windows' }
+  try {
+    const first = await resolveGitBash({ platform: 'win32', env: envA, fs, probe, registryQuery, cache: true })
+    const second = await resolveGitBash({ platform: 'win32', env: envB, fs, probe, registryQuery, cache: true })
+    assert.equal(first.ok, true)
+    assert.equal(second.ok, true)
+    assert.equal(first.path, PF_BASH)
+    assert.equal(second.path, PF_BASH)
+    assert.equal(calls.length, 1, 'equivalent env key casings should share the memoized detection entry')
+  } finally {
+    clearDetectionCache()
+  }
+})
