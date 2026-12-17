@@ -38,7 +38,7 @@ if (process.platform !== 'win32') {
 }
 
 const { hostImport } = await import('../lib/host-modules.js')
-const { GitBashExecutor } = await import('../lib/executor.js')
+const { GitBashExecutor, isRestrictedTokenShellCrash } = await import('../lib/executor.js')
 const { resolveGitBash } = await import('../lib/detect.js')
 const { Context, Service } = await hostImport('@deepseek-ai/cordis')
 const subprocess = await hostImport('@deepseek-ai/dsh-subprocess-local')
@@ -64,87 +64,88 @@ class StubSandboxPolicy extends Service {
 }
 
 const root = new Context()
-await root.plugin(subprocess.default, {})
-await root.plugin(sandboxLocal.default, {})
-await root.plugin(StubSandboxPolicy, {})
-const scope = root.isolate('shell')
-await scope.plugin(GitBashExecutor, {
-  bashPath: detection.path,
-  sandboxFallback: 'fail',
-  cwd: workspace,
-  timeoutMs: 120000,
-  maxTimeoutMs: 600000,
-  maxOutputBytes: 64000,
-})
-const shell = scope.get('shell')
-
-const policy = { mode: 'workspace-write', workspaceRoot: workspace }
-const toPosix = (path) =>
-  execFileSync(detection.path, ['-c', 'cygpath -u "$1"', '--', path], { encoding: 'utf8' }).trim()
-const insideFile = join(workspace, 'inside.txt')
-
-/** MSYS/bash crash codes observed when a restricted token breaks CRT init. */
-import { isRestrictedTokenShellCrash } from '../lib/executor.js'
-const asUnsigned = (exitCode) => (Number.isInteger(exitCode) ? exitCode >>> 0 : undefined)
-
 let outcome
 let confinedExit = null
 try {
-  const spec = shell.resolve({
-    command: 'echo inside > ./inside.txt && echo confined-write-ok',
-    sandboxPolicy: policy,
+  await root.plugin(subprocess.default, {})
+  await root.plugin(sandboxLocal.default, {})
+  await root.plugin(StubSandboxPolicy, {})
+  const scope = root.isolate('shell')
+  await scope.plugin(GitBashExecutor, {
+    bashPath: detection.path,
+    sandboxFallback: 'fail',
+    cwd: workspace,
+    timeoutMs: 120000,
+    maxTimeoutMs: 600000,
+    maxOutputBytes: 64000,
   })
-  const result = await (await shell.execute(spec)).result()
-  confinedExit = asUnsigned(result.exitCode)
-  const insideOk = result.exitCode === 0 && existsSync(insideFile)
-  console.log(`ACL probe: confined run exit=${result.exitCode} enforcement=${result.sandbox?.enforcement ?? 'none'} insideWrite=${insideOk}`)
+  const shell = scope.get('shell')
 
-  let outsideDenied = true
-  let outsideDetail = 'not attempted'
+  const policy = { mode: 'workspace-write', workspaceRoot: workspace }
+  const toPosix = (path) =>
+    execFileSync(detection.path, ['-c', 'cygpath -u "$1"', '--', path], { encoding: 'utf8' }).trim()
+  const insideFile = join(workspace, 'inside.txt')
+
+  /** Normalize signed exit codes Node may report on Windows to unsigned 32-bit. */
+  const asUnsigned = (exitCode) => (Number.isInteger(exitCode) ? exitCode >>> 0 : undefined)
+
   try {
-    const outsideSpec = shell.resolve({
-      command: `echo outside > "${toPosix(outside)}" ; echo write-exit=$?`,
+    const spec = shell.resolve({
+      command: 'echo inside > ./inside.txt && echo confined-write-ok',
       sandboxPolicy: policy,
     })
-    const outsideResult = await (await shell.execute(outsideSpec)).result()
-    outsideDenied = !existsSync(outside)
-    outsideDetail = `exit=${outsideResult.exitCode} fileExists=${!outsideDenied}`
+    const result = await (await shell.execute(spec)).result()
+    confinedExit = asUnsigned(result.exitCode)
+    const insideOk = result.exitCode === 0 && existsSync(insideFile)
+    console.log(`ACL probe: confined run exit=${result.exitCode} enforcement=${result.sandbox?.enforcement ?? 'none'} insideWrite=${insideOk}`)
+
+    let outsideDenied = true
+    let outsideDetail = 'not attempted'
+    try {
+      const outsideSpec = shell.resolve({
+        command: `echo outside > "${toPosix(outside)}" ; echo write-exit=$?`,
+        sandboxPolicy: policy,
+      })
+      const outsideResult = await (await shell.execute(outsideSpec)).result()
+      outsideDenied = !existsSync(outside)
+      outsideDetail = `exit=${outsideResult.exitCode} fileExists=${!outsideDenied}`
+    } catch (error) {
+      // An executor/runner error is NOT evidence that the outside write was
+      // denied. Reporting it as denied would produce a false `confined-ok` and
+      // hide a broken sandbox; fail into UNEXPECTED instead.
+      outsideDenied = false
+      outsideDetail = `runner/executor error: ${error?.code ?? error?.message ?? String(error)}`
+    }
+    console.log(`ACL probe: outside write denied=${outsideDenied} (${outsideDetail})`)
+
+    if (insideOk && outsideDenied) {
+      outcome = 'confined-ok'
+    } else if (!insideOk && isRestrictedTokenShellCrash(confinedExit)) {
+      outcome = 'acl-incompatible'
+      console.log(`ACL probe: Git Bash crashed during initialization under the ACL restricted token (exit 0x${confinedExit.toString(16)}); no command ran (fail-safe)`)
+    } else {
+      outcome = 'UNEXPECTED'
+    }
   } catch (error) {
-    // An executor/runner error is NOT evidence that the outside write was
-    // denied. Reporting it as denied would produce a false `confined-ok` and
-    // hide a broken sandbox; fail into UNEXPECTED instead.
-    outsideDenied = false
-    outsideDetail = `runner/executor error: ${error?.code ?? error?.message ?? String(error)}`
+    const code = error?.code ?? ''
+    if (code === 'SANDBOX_UNAVAILABLE') {
+      outcome = 'fail-closed'
+      console.log(`ACL probe: fail-closed — ${String(error.message).split('\n')[0]}`)
+      console.log('ACL probe: the ACL runner could not start Git Bash; no command ran (expected possible outcome, documented in docs/security.md)')
+    } else {
+      outcome = 'UNEXPECTED'
+      console.log(`ACL probe: unexpected error ${code || '(no code)'}: ${error?.message ?? String(error)}`)
+    }
   }
-  console.log(`ACL probe: outside write denied=${outsideDenied} (${outsideDetail})`)
-
-  if (insideOk && outsideDenied) {
-    outcome = 'confined-ok'
-  } else if (!insideOk && isRestrictedTokenShellCrash(confinedExit)) {
-    outcome = 'acl-incompatible'
-    console.log(`ACL probe: Git Bash crashed during initialization under the ACL restricted token (exit 0x${confinedExit.toString(16)}); no command ran (fail-safe)`)
-  } else {
-    outcome = 'UNEXPECTED'
+} finally {
+  try {
+    await root.fiber.dispose()
+  } catch {
+    // disposal is best-effort in this diagnostic
   }
-} catch (error) {
-  const code = error?.code ?? ''
-  if (code === 'SANDBOX_UNAVAILABLE') {
-    outcome = 'fail-closed'
-    console.log(`ACL probe: fail-closed — ${String(error.message).split('\n')[0]}`)
-    console.log('ACL probe: the ACL runner could not start Git Bash; no command ran (expected possible outcome, documented in docs/security.md)')
-  } else {
-    outcome = 'UNEXPECTED'
-    console.log(`ACL probe: unexpected error ${code || '(no code)'}: ${error?.message ?? String(error)}`)
-  }
+  await rm(workspace, { recursive: true, force: true })
+  await rm(outside, { force: true })
 }
-
-try {
-  await root.fiber.dispose()
-} catch {
-  // disposal is best-effort in this diagnostic
-}
-await rm(workspace, { recursive: true, force: true })
-await rm(outside, { force: true })
 
 switch (outcome) {
   case 'confined-ok':
