@@ -1,0 +1,55 @@
+# AGENTS.md
+
+Repository instructions for `dsh-gitbash-win` (`AGPL-3.0-or-later`).
+
+## Overview
+
+Additive DeepSeek Harness (DSH) plugin that mounts Git for Windows `bash` as
+an agent shell on Windows (`>=0.2.2-rc.1 <0.3.0`, Node.js `>=24.9.0`, ESM).
+The official PowerShell executor (`dsh-pwsh-sandbox`), `pwsh` tool, and base
+bundle entries remain untouched.
+
+## Entrypoints
+
+- `package.json`: package metadata, `files` whitelist, DSH compatibility map.
+- `cordis.patch.yml`: Cordis bundle patch registering the plugin.
+- `lib/index.js`: plugin entrypoint and status route registration.
+- `lib/detect.js`: Git for Windows `bash.exe` detection logic.
+- `lib/executor.js`: Git Bash command execution adapter.
+- `lib/host-modules.js`: DSH host module resolution helpers.
+- `lib/client.js`: Web settings card client entry (`./client`).
+- `lib/schema.js`: configuration schema definitions.
+- `locale/`: localized UI strings.
+- `scripts/check.sh`: local verification loop (syntax, tests, E2E, secrets).
+- `test/`: `node:test` unit suites, Linux/Windows E2E scripts, sandbox probe.
+- `docs/`: install, security, verification, ADR, and DSH upgrade guides.
+
+## Verification Commands
+
+```bash
+bash scripts/check.sh --fast    # syntax + node:test + secret scan
+bash scripts/check.sh           # full loop incl. Linux Web E2E
+npm test                        # node --test test/*.test.mjs
+npm run scan:secrets            # betterleaks git --no-banner --redact .
+```
+
+## CI Workflows
+
+- `.github/workflows/linux-tests.yml`: Linux unit + Web E2E matrix on PRs.
+- `.github/workflows/windows-smoke.yml`: Windows live tests, Edge settings
+  card, and ACL sandbox probe on PRs.
+- `.github/workflows/dist-integrity.yml`: `npm pack` tarball check against
+  `SHA256SUMS` and `dshReleases` parity.
+- `.github/workflows/gitleaks.yml`: SHA-256 verified `betterleaks` and
+  `gitleaks` scans.
+
+## Conventions
+
+- Keep changes strictly additive; never alter official PowerShell behavior or
+  weaken ACL sandbox fail-closed policy.
+- Whenever any file listed in `package.json` `files` changes, regenerate
+  `SHA256SUMS` so `dist-integrity.yml` passes.
+- For DSH version upgrades, follow [docs/updating-dsh.md](docs/updating-dsh.md)
+  and update `package.json` and workflow matrices.
+- Pin GitHub Actions by full commit SHA with `persist-credentials: false`,
+  `permissions: contents: read`, and explicit `timeout-minutes`.
