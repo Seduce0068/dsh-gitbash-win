@@ -16,3 +16,7 @@
 - [updating-dsh.md](updating-dsh.md):
   DSH 本体の更新に追従する手順。版固定箇所のチェックリストと、
   テスト／E2E の再実行手順を説明します。
+- [adr/index.md](adr/index.md):
+  設計判断（ADR）の索引。設定項目・候補選択・エラーローカライズ・doctor 等の方針を記録しています。
+- [log.md](log.md):
+  作業・検証ログ。
