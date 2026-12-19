@@ -58,6 +58,7 @@ cleanup() {
     kill "$SPID" 2>/dev/null || true
     sleep 1
     kill -9 "$SPID" 2>/dev/null || true
+    wait "$SPID" 2>/dev/null || true
   fi
   rm -f "$LOG_POSIX" "$JAR_POSIX" "$DUMP_POSIX" "$SCHEMA_POSIX" "$SCHEMA_ERR_POSIX" \
     "$STATUS_POSIX" "$INDEX_POSIX" "$CLIENT_POSIX"
@@ -121,10 +122,28 @@ for (const needle of ['gitbash-win', 'bashPath', 'initScript', 'sandboxFallback'
 NODE
 
 step "boot the Web host on a free localhost port"
-PORT=$(node -e 'const net = require("node:net"); const s = net.createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })')
-[ -n "$PORT" ] || fail "could not pick a free port"
-(cd "$WS_POSIX" && exec dsh --profile win --no-open --port "$PORT") >"$LOG_POSIX" 2>&1 &
-SPID=$!
+start_web_host() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    PORT=$(node -e 'const net = require("node:net"); const s = net.createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })')
+    [ -n "$PORT" ] || fail "could not pick a free port"
+    : >"$LOG_POSIX"
+    (cd "$WS_POSIX" && exec dsh --profile win --no-open --port "$PORT") >"$LOG_POSIX" 2>&1 &
+    SPID=$!
+    # Another process can bind our probe port before dsh does (TOCTOU). If dsh
+    # exits immediately with EADDRINUSE, pick a fresh ephemeral port and retry.
+    sleep 0.3
+    if kill -0 "$SPID" 2>/dev/null; then return 0; fi
+    if grep -qiE 'EADDRINUSE|already in use' "$LOG_POSIX"; then
+      echo "--- port $PORT was taken, retrying ($attempt/5)"
+      continue
+    fi
+    return 0
+  done
+  redact_token <"$LOG_POSIX" >&2
+  fail "could not start the Web host after 5 port attempts"
+}
+start_web_host
 
 URL=""
 for _ in $(seq 1 180); do
