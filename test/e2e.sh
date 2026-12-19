@@ -96,7 +96,7 @@ step "compose the profile (--dump-config)"
 (cd "$WS_DIR" && dsh --profile e2e --dump-config) >"$DUMP"
 grep -q -- "- id: gitbash-win" "$DUMP" || fail "gitbash-win row missing from composition"
 grep -q "name: dsh-gitbash-win" "$DUMP" || fail "gitbash-win row name mismatch"
-awk '/- id: gitbash-win/{f=1} f&&/disabled/{print}' "$DUMP" | head -1 | grep -q "disabled: false" \
+awk '/- id: gitbash-win/{f=1} f&&/disabled/{print; exit}' "$DUMP" | grep -q "disabled: false" \
   || fail "gitbash-win row is not enabled by the profile override"
 grep -A6 -- "- id: gitbash-win" "$DUMP" | grep -q "bashPath: /bin/bash" || fail "bashPath override missing"
 
@@ -180,10 +180,10 @@ BASE="http://127.0.0.1:$PORT"
 echo "Web host: $(printf '%s' "$URL" | redact_token)"
 
 step "authenticate (URL token -> session cookie)"
-curl -fsS -c "$JAR" -o /dev/null "$URL" || fail "token URL did not establish a session cookie"
+curl -fsS --connect-timeout 5 --max-time 30 -c "$JAR" -o /dev/null "$URL" || fail "token URL did not establish a session cookie"
 
 step "GET /dsh-gitbash-win/status"
-CODE=$(curl -sS -b "$JAR" -o "$STATUS_BODY" -w '%{http_code}' "$BASE/dsh-gitbash-win/status" || true)
+CODE=$(curl -sS --connect-timeout 5 --max-time 30 -b "$JAR" -o "$STATUS_BODY" -w '%{http_code}' "$BASE/dsh-gitbash-win/status" || true)
 [ "$CODE" = "200" ] || {
   cat "$STATUS_BODY" >&2 || true
   fail "status route returned HTTP $CODE"
@@ -203,7 +203,7 @@ console.log(JSON.stringify(body, null, 2))
 NODE
 
 step "the client module is composed into the boot graph and served"
-curl -fsS -b "$JAR" "$BASE/" -o "$INDEX" || fail "could not read the index page"
+curl -fsS --connect-timeout 5 --max-time 30 -b "$JAR" "$BASE/" -o "$INDEX" || fail "could not read the index page"
 CLIENT_URL=$(
   node - "$INDEX" <<'NODE'
 const fs = require('node:fs')
@@ -217,7 +217,7 @@ process.stdout.write(match[1])
 NODE
 ) || fail "client module is not in the boot graph (dsh.client declaration rejected?)"
 echo "client bundle: $CLIENT_URL"
-CLIENT_CODE=$(curl -sS -b "$JAR" -o "$CLIENT_BODY" -w '%{http_code}' "$BASE/$CLIENT_URL" || true)
+CLIENT_CODE=$(curl -sS --connect-timeout 5 --max-time 30 -b "$JAR" -o "$CLIENT_BODY" -w '%{http_code}' "$BASE/$CLIENT_URL" || true)
 [ "$CLIENT_CODE" = "200" ] || fail "client bundle returned HTTP $CLIENT_CODE"
 grep -q "__ModuleLoader__" "$CLIENT_BODY" || fail "served client bundle is not a ModuleLoader classic script"
 grep -q "dsh-gitbash-win" "$CLIENT_BODY" || fail "served client bundle lost its module id"
@@ -234,7 +234,7 @@ if [ "${BROWSER_CARD:-0}" = "1" ]; then
 fi
 
 step "status route rejects unauthenticated callers"
-UNAUTH_CODE=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/dsh-gitbash-win/status" || true)
+UNAUTH_CODE=$(curl -sS --connect-timeout 5 --max-time 30 -o /dev/null -w '%{http_code}' "$BASE/dsh-gitbash-win/status" || true)
 case "$UNAUTH_CODE" in
   401 | 403) ;;
   *) fail "status route answered $UNAUTH_CODE without a session (expected 401/403)" ;;
