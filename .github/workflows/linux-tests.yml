@@ -17,7 +17,7 @@ concurrency:
 jobs:
   linux-tests:
     name: Linux unit + Web E2E (DSH ${{ matrix.dsh-version }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       # Every declared compatible release must be proven independently; one
