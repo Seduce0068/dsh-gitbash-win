@@ -21,7 +21,11 @@ bundle entries remain untouched.
 - `lib/schema.js`: configuration schema definitions.
 - `locale/`: localized UI strings.
 - `scripts/check.sh`: local verification loop (syntax, tests, E2E, secrets).
+- `scripts/check.rs`: pure-Rust port of `scripts/check.sh`
+  (`#![forbid(unsafe_code)]`, std only, `rustc --edition 2021`).
 - `test/`: `node:test` unit suites, Linux/Windows E2E scripts, sandbox probe.
+- `test/e2e.rs`, `test/e2e-windows.rs`: pure-Rust ports of `test/e2e.sh` and
+  `test/e2e-windows.sh` (same std-only, edition 2021 constraints).
 - `docs/`: install, security, verification, ADR, and DSH upgrade guides.
 
 ## Verification Commands
@@ -31,6 +35,11 @@ bash scripts/check.sh --fast    # syntax + node:test + secret scan
 bash scripts/check.sh           # full loop incl. Linux Web E2E
 npm test                        # node --test test/*.test.mjs
 npm run scan:secrets            # betterleaks git --no-banner --redact .
+
+# Rust ports (compile to /tmp with warnings denied)
+rustc --edition 2021 -D warnings scripts/check.rs -o /tmp/check-rs
+rustc --edition 2021 -D warnings test/e2e.rs -o /tmp/e2e-rs
+rustc --edition 2021 -D warnings test/e2e-windows.rs -o /tmp/e2e-windows-rs
 ```
 
 ## CI Workflows

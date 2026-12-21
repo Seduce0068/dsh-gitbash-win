@@ -418,6 +418,21 @@ bash scripts/check.sh           # 上記をまとめて実行（構文 → 単�
 bash scripts/check.sh --fast    # E2E を省略（単体テストまで。SKIP_E2E=1 でも同じ）
 ```
 
+純 Rust 移植版（`#![forbid(unsafe_code)]`・std のみ・`rustc --edition 2021` 警告 0）を
+同じ場所に併置しています。互換確認が済むまで既存の `.sh` を正とし、CI も `.sh` を実行します。
+
+```bash
+rustc --edition 2021 -D warnings scripts/check.rs -o /tmp/check-rs
+rustc --edition 2021 -D warnings test/e2e.rs -o /tmp/e2e-rs
+rustc --edition 2021 -D warnings test/e2e-windows.rs -o /tmp/e2e-windows-rs
+/tmp/check-rs --fast            # --fast / SKIP_E2E=1 / --help は .sh 版と同じ
+/tmp/e2e-rs                     # Linux Web E2E（.sh 版と同じ /bin/bash 構成）
+```
+
+`test/e2e.rs` / `test/e2e-windows.rs` はリポジトリの親ディレクトリに `.e2e-*` /
+`dsh-win-e2e-*` の一時ファイルを作り、終了時に削除します。`test/e2e-windows.rs` は
+非 Windows ホストでは skip して終了 0 になります。
+
 `scripts/check.sh` は CI の Linux 側（`linux-tests`）と同じ範囲をローカルで再現します。
 Windows 実機側（`windows-smoke`）と Betterleaks の完全スキャンは CI が正です
 （betterleaks / gitleaks 未導入の環境では警告してスキップします）。

@@ -8,6 +8,10 @@
 
 ### Added
 
+- `scripts/check.rs` / `test/e2e.rs` / `test/e2e-windows.rs`: 既存の
+  `scripts/check.sh` / `test/e2e.sh` / `test/e2e-windows.sh` の純 Rust 移植版を併置
+  （`#![forbid(unsafe_code)]`、std のみ、`rustc --edition 2021` 警告 0）。互換確認が済むまで
+  既存 `.sh` は残し、CI も `.sh` のまま。
 - `scripts/check.sh`: Linux で CI（`linux-tests`）と同じ範囲を再現するローカル検証ループ
   （構文チェック → `node --test` → `test/e2e.sh` → 任意で gitleaks。`--fast` / `SKIP_E2E=1` で E2E を省略）。
   配布 tarball にも同梱（`package.json` の `files` に `scripts` を追加）。

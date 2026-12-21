@@ -77,6 +77,14 @@ gitleaks `8.30.1`（tarball の期待 SHA-256 をワークフローに固定し�
      **静かに unconfined 実行はしない** ことを確認する診断です。`UNEXPECTED` は CI を
      失敗させ、`confined-ok` / `fail-closed` / `acl-incompatible` は成功扱いです。
 
+### Rust 移植版（互換確認中）
+
+`scripts/check.sh` / `test/e2e.sh` / `test/e2e-windows.sh` の純 Rust 移植版として
+`scripts/check.rs` / `test/e2e.rs` / `test/e2e-windows.rs` を併置しています
+（`#![forbid(unsafe_code)]`・std のみ・`rustc --edition 2021` 警告 0）。
+コンパイルと実行手順は [README](../README.md) を参照してください。
+互換確認が済むまで既存の `.sh` は残し、CI は引き続き `.sh` を実行します。
+
 ### CI で分かること / 分からないこと
 
 - 分かる: Linux でのテスト一式と E2E、Windows の検出ロジック、実 Git Bash 実行、
