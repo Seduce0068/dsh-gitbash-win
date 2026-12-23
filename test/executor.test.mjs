@@ -19,9 +19,12 @@ import { makeConfig } from '../lib/schema.js'
 import {
   Config,
   GITBASH_UNAVAILABLE,
+  GITBASH_UNAVAILABLE_HEADLESS_HINT,
   GITBASH_UNAVAILABLE_MESSAGE,
+  GITBASH_UNAVAILABLE_WEB_HINT,
   GitBashExecutor,
   augmentSandboxUnavailableError,
+  gitBashUnavailableMessage,
   gitBashRoute,
 } from '../lib/executor.js'
 
@@ -54,9 +57,10 @@ const PARTIAL_ENFORCEMENT = Object.freeze({
  * @param {{ mode?: string, [key: string]: unknown }} [options.policy] - standing sandbox policy.
  * @param {object} [options.executorConfig] - extra GitBashExecutor config.
  * @param {(argv: string[], policy: object, signal: AbortSignal|undefined) => Promise<object>} [options.confine] - sandbox stub behavior.
+ * @param {boolean} [options.web] - provide the Web host service (settings card available).
  * @returns {Promise<object>} the harness.
  */
-async function makeHarness({ policy = {}, executorConfig = {}, confine } = {}) {
+async function makeHarness({ policy = {}, executorConfig = {}, confine, web = false } = {}) {
   const mode = policy.mode ?? 'danger-full-access'
   const standingPolicy = { mode, workspaceRoot: process.cwd(), ...policy }
   const sandboxCalls = []
@@ -77,6 +81,9 @@ async function makeHarness({ policy = {}, executorConfig = {}, confine } = {}) {
     ctx.provide('sandbox', sandbox)
     ctx.provide('sandboxPolicy', sandboxPolicy)
   })
+  // A Web composition provides `webServer` (the Settings card host); headless
+  // and TUI compositions do not (ADR-005).
+  if (web) root.provide('webServer', { register: () => () => {} })
   const scope = root.isolate('shell')
   await scope.plugin(GitBashExecutor, { bashPath: BASH, timeoutMs: 20_000, ...executorConfig })
   const shell = scope.get('shell')
@@ -420,6 +427,37 @@ test('a missing Git Bash fails closed with the documented message and no fallbac
     assert.ok(error.detection !== undefined && error.detection.ok === false)
     return true
   })
+})
+
+test('the missing-Git-Bash message follows the interface mode (ADR-005)', async () => {
+  const missing = IS_WINDOWS
+    ? 'C:\\definitely\\not\\installed\\git\\bin\\bash.exe'
+    : '/definitely/not/installed/git/bin/bash.exe'
+  const messageFor = async (web) => {
+    const { shell } = await makeHarness({ executorConfig: { bashPath: missing }, web })
+    try {
+      await shell.execute(shell.resolve({ command: 'echo nope' }))
+    } catch (error) {
+      assert.equal(error.code, GITBASH_UNAVAILABLE)
+      return error.message
+    }
+    assert.fail('a missing Git Bash must fail closed')
+  }
+
+  const headless = await messageFor(false)
+  assert.ok(headless.includes(GITBASH_UNAVAILABLE_HEADLESS_HINT), 'headless/TUI points at cordis.patch.yml')
+  assert.ok(!headless.includes(GITBASH_UNAVAILABLE_WEB_HINT), 'headless/TUI never points at the Web Settings card')
+
+  const web = await messageFor(true)
+  assert.ok(web.includes(GITBASH_UNAVAILABLE_WEB_HINT), 'the Web UI points at the Settings card')
+  assert.ok(!web.includes(GITBASH_UNAVAILABLE_HEADLESS_HINT), 'the Web UI does not fall back to file-only guidance')
+
+  for (const message of [headless, web]) {
+    assert.ok(message.startsWith(GITBASH_UNAVAILABLE_MESSAGE))
+    assert.match(message, /fallback/)
+  }
+  assert.ok(headless.startsWith(gitBashUnavailableMessage({ web: false })))
+  assert.ok(web.startsWith(gitBashUnavailableMessage({ web: true })))
 })
 
 test('execute() rejects a non-resolved spec instead of running a malformed argv', async () => {
