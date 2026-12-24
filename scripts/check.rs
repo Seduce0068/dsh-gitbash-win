@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const HELP: &str = "\nRuns the local verification loop for this repository.\n\n  syntax -> unit tests -> Linux Web E2E -> (optional) secret scan\n\nThe GitHub workflows remain the authority (linux-tests / windows-smoke /\ngitleaks); this script reproduces the Linux-runnable half locally so a change\ncan be checked before pushing.\n\nUsage:\n";
+const HELP: &str = "\nRuns the local verification loop for this repository.\n\n  syntax -> unit tests -> Linux Web E2E -> (optional) secret scan\n\nThe GitHub workflows remain the authority (linux-tests / windows-smoke /\ngitleaks); this script reproduces the Linux-runnable half locally so a change\ncan be checked before pushing.\n\nUsage:\n  check-rs              # full loop\n  check-rs --fast       # skip the E2E (unit tests only)\n  SKIP_E2E=1 check-rs   # same as --fast\n";
 
 struct Fatal {
     code: i32,
