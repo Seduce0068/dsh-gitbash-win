@@ -21,10 +21,10 @@ Linux ローカルでは `test/host.test.mjs`（DSH を解決できる環境で�
 
 | 検証 | 結果 |
 |---|---|
-| Linux CI（`.github/workflows/linux-tests.yml`） | **PASS（240fd66）** — ubuntu-latest でテスト一式（Windows 専用 6 件は skip）と `test/e2e.sh`（profile 合成・status route・認証・client bundle 配信）を実行 |
+| Linux CI（`.github/workflows/linux-tests.yml`） | **PASS（240fd66）** — ubuntu-latest でテスト一式（Windows 専用 6 件は skip）と `test/e2e.rs`（profile 合成・status route・認証・client bundle 配信）を実行 |
 | Windows live tests（`test/windows-live.test.mjs`） | **PASS** — 実 Git Bash 検出、私有 executor による実実行、`BASH_ENV`、unconfined facts、レジストリ候補 |
 | headless / TUI 構成（`test/host.test.mjs` の headless ケース） | **PASS** — Web ホストサービス無しでも `bash` ツールが登録され、実コマンドが通る（status route は登録されない） |
-| Web host E2E（`test/e2e-windows.sh`） | **PASS** — 加算型の合成（公式 `pwsh` 行が残存）、実 `dsh web` 起動、status route（`platform: win32` / 実 `bash.exe`）、client bundle 配信、未認証拒否 |
+| Web host E2E（`test/e2e-windows.rs`） | **PASS** — 加算型の合成（公式 `pwsh` 行が残存）、実 `dsh web` 起動、status route（`platform: win32` / 実 `bash.exe`）、client bundle 配信、未認証拒否 |
 | **設定カード（実ブラウザ）**（`test/browser-card.mjs`・Playwright + Edge headless） | **PASS** — 実 UI で Settings → Plugins → **Git Bash** を開き、検出パネルと 4 入力欄を確認 → タイムアウト変更して Save → profile patch に書き込み → **再読込後も値が復元** |
 | ACL sandbox probe（`test/windows-sandbox-probe.mjs`・**ブロッキング**） | **fail-closed / acl-incompatible** — run により「Git Bash が restricted-token 下で `0xC0000142`（DLL 初期化失敗）」または「ACL backend が使用不可」。**どちらもコマンドは未実行**で、前景は `SANDBOX_UNAVAILABLE`（fail-closed）、バックグラウンド / プロモートされたジョブでは既知の起動クラッシュ（`0xC0000142`）が `runnerFailed` として通知。`UNEXPECTED` は CI 失敗、上記 3 結果は成功扱い |
 
@@ -39,7 +39,7 @@ Windows 実機（CI）で動作確認済みで、**制限モード（`workspace-
 
 `.github/workflows/windows-smoke.yml` が **GitHub の本物の Windows runner** で
 push / PR ごとに自動実行します。同じ push / PR で `.github/workflows/linux-tests.yml` が
-ubuntu-latest 上でテスト一式と `test/e2e.sh` を実行し、`.github/workflows/gitleaks.yml` が
+ubuntu-latest 上でテスト一式と `test/e2e.rs` を実行し、`.github/workflows/gitleaks.yml` が
 gitleaks `8.30.1`（tarball の期待 SHA-256 をワークフローに固定して照合）で全履歴 +
 作業ツリーをスキャンします。
 
@@ -58,7 +58,7 @@ gitleaks `8.30.1`（tarball の期待 SHA-256 をワークフローに固定し�
      `echo` / `uname -s` / `pwd` が通る
    - `initScript` が `BASH_ENV` として source される
    - `sandboxFallback: unconfined` の表示・facts が正しい
-4. **Web host 結合テスト**（`test/e2e-windows.sh`）
+4. **Web host 結合テスト**（`test/e2e-windows.rs`）
    - プラグインを bundle として合成し、**公式 `pwsh` 行が残っている**（加算型）ことを確認
    - 実 `dsh web` を起動 → token 認証 → `GET /dsh-gitbash-win/status` が
      `platform: win32` / `supported: true` / 実 `bash.exe` パス / `sandbox.available: true`
@@ -77,13 +77,14 @@ gitleaks `8.30.1`（tarball の期待 SHA-256 をワークフローに固定し�
      **静かに unconfined 実行はしない** ことを確認する診断です。`UNEXPECTED` は CI を
      失敗させ、`confined-ok` / `fail-closed` / `acl-incompatible` は成功扱いです。
 
-### Rust 移植版（互換確認中）
+### Rust 検証スクリプト（正本）
 
-`scripts/check.sh` / `test/e2e.sh` / `test/e2e-windows.sh` の純 Rust 移植版として
-`scripts/check.rs` / `test/e2e.rs` / `test/e2e-windows.rs` を併置しています
+ローカル検証ループおよび Linux / Windows Web host E2E は純 Rust 版の
+`scripts/check.rs` / `test/e2e.rs` / `test/e2e-windows.rs` を正本に統一しています
 （`#![forbid(unsafe_code)]`・std のみ・`rustc --edition 2021` 警告 0）。
-コンパイルと実行手順は [README](../README.md) を参照してください。
-互換確認が済むまで既存の `.sh` は残し、CI は引き続き `.sh` を実行します。
+旧 `.sh` 版（`scripts/check.sh` / `test/e2e.sh` / `test/e2e-windows.sh`）は削除し、
+CI（`linux-tests.yml` / `windows-smoke.yml` / `dist-integrity.yml`）もすべて Rust 版を
+直接コンパイル・実行します。コンパイルと実行手順は [README](../README.md) を参照してください。
 
 ### CI で分かること / 分からないこと
 
