@@ -4,16 +4,20 @@
 # Enable it once per clone:
 #   git config core.hooksPath .githooks
 #
-# The hook is intentionally non-fatal when betterleaks is not installed: the
-# GitHub Actions workflow `.github/workflows/gitleaks.yml` scans every push and
-# pull request regardless, so a machine without the scanner still cannot merge
-# a leak silently.
+# Fail-closed when betterleaks is not installed so secrets cannot slip through
+# silently on local commits. Set SKIP_BETTERLEAKS=1 to explicitly opt out with
+# a warning (`.github/workflows/gitleaks.yml` still scans on push and PR).
 set -euo pipefail
 
 if ! command -v betterleaks >/dev/null 2>&1; then
-  echo "pre-commit: betterleaks not installed; skipping the secret scan (CI still scans on push)." >&2
-  echo "pre-commit: install from https://github.com/betterleaks/betterleaks to scan locally." >&2
-  exit 0
+  if [ "${SKIP_BETTERLEAKS:-0}" = "1" ]; then
+    echo "pre-commit: warning: betterleaks not installed; skipping the secret scan because SKIP_BETTERLEAKS=1 (CI still scans on push)." >&2
+    exit 0
+  fi
+  echo "pre-commit: error: betterleaks is not installed; blocking commit (fail-closed)." >&2
+  echo "pre-commit: install from https://github.com/betterleaks/betterleaks to scan locally," >&2
+  echo "pre-commit: or re-run with SKIP_BETTERLEAKS=1 to explicitly opt out." >&2
+  exit 1
 fi
 
 # Primary gate: full git-history scan with Betterleaks.
