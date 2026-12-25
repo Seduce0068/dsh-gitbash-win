@@ -47,7 +47,7 @@ jobs:
           [ ${#tgzs[@]} -eq 1 ] || { echo "expected exactly one packed tarball, found ${#tgzs[@]}: ${tgzs[*]}" >&2; exit 1; }
           tarball="${tgzs[0]}"
           entries="$(tar -tzf "$tarball")"
-          for f in package/package.json package/scripts/check.sh package/cordis.patch.yml; do
+          for f in package/package.json package/scripts/check.rs package/cordis.patch.yml; do
             grep -qx "$f" <<< "$entries" || { echo "missing required tarball entry: $f" >&2; exit 1; }
           done
           pkg_json="$(tar -xOzf "$tarball" package/package.json)"

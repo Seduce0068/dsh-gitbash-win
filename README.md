@@ -411,36 +411,31 @@ dsh plugin --profile web remove dsh-gitbash-win
 ```bash
 cd work/dsh-gitbash-win
 node --test test/*.test.mjs     # テスト一式（Linux では Windows 専用 6 件を skip）
-bash test/e2e.sh                # Linux: 一時 DSH_HOME で web を起動し、行の合成・status route・
-                                # client bundle 配信・未認証拒否まで検証（/bin/bash 使用）
 
-bash scripts/check.sh           # 上記をまとめて実行（構文 → 単体テスト → E2E → 任意で betterleaks / gitleaks）
-bash scripts/check.sh --fast    # E2E を省略（単体テストまで。SKIP_E2E=1 でも同じ）
-```
-
-純 Rust 移植版（`#![forbid(unsafe_code)]`・std のみ・`rustc --edition 2021` 警告 0）を
-同じ場所に併置しています。互換確認が済むまで既存の `.sh` を正とし、CI も `.sh` を実行します。
-
-```bash
+# 純 Rust 検証スクリプト（#![forbid(unsafe_code)]・std のみ・rustc --edition 2021 警告 0）
 rustc --edition 2021 -D warnings scripts/check.rs -o /tmp/check-rs
+/tmp/check-rs                   # 上記をまとめて実行（rustc → 構文 → 単体テスト → E2E → 任意で betterleaks / gitleaks）
+/tmp/check-rs --fast            # E2E を省略（単体テストまで。SKIP_E2E=1 でも同じ）
+
+# E2E を単体実行する場合
 rustc --edition 2021 -D warnings test/e2e.rs -o /tmp/e2e-rs
+/tmp/e2e-rs                     # Linux: 一時 DSH_HOME で web を起動し、行の合成・status route・
+                                # client bundle 配信・未認証拒否まで検証（/bin/bash 使用）
 rustc --edition 2021 -D warnings test/e2e-windows.rs -o /tmp/e2e-windows-rs
-/tmp/check-rs --fast            # --fast / SKIP_E2E=1 / --help は .sh 版と同じ
-/tmp/e2e-rs                     # Linux Web E2E（.sh 版と同じ /bin/bash 構成）
 ```
 
 `test/e2e.rs` / `test/e2e-windows.rs` はリポジトリの親ディレクトリに `.e2e-*` /
 `dsh-win-e2e-*` の一時ファイルを作り、終了時に削除します。`test/e2e-windows.rs` は
 非 Windows ホストでは skip して終了 0 になります。
 
-`scripts/check.sh` は CI の Linux 側（`linux-tests`）と同じ範囲をローカルで再現します。
+`scripts/check.rs` は CI の Linux 側（`linux-tests`）と同じ範囲をローカルで再現します。
 Windows 実機側（`windows-smoke`）と Betterleaks の完全スキャンは CI が正です
 （betterleaks / gitleaks 未導入の環境では警告してスキップします）。
 
 **Windows 実機がない場合の検証方法は [docs/verification.md](docs/verification.md) を参照**:
 
 - **GitHub Actions `linux-tests`**（pull_request と workflow_dispatch で実行。push では実行されない）: ubuntu-latest で
-  テスト一式（Linux では Windows 専用 6 件を skip）と `test/e2e.sh`（profile 合成・
+  テスト一式（Linux では Windows 専用 6 件を skip）と `test/e2e.rs`（profile 合成・
   status route・認証・client bundle 配信）を実行
 - **GitHub Actions `windows-smoke`**（Windows 機不要。pull_request と workflow_dispatch で実行され、push では実行されない）:
   実 Windows runner で「実 Git Bash の検出 → 私有 executor による実実行 →
@@ -452,11 +447,12 @@ Windows 実機側（`windows-smoke`）と Betterleaks の完全スキャンは C
   失敗時は `browser-card-failure` アーティファクト（スクリーンショット）が残ります
 - **手元の Kubuntu に Windows 11 評価版 VM（QEMU/KVM）**: ブラウザでの設定カード操作まで確認
 - Windows 専用テスト（実機/VM/CI 用）: `node --test test/windows-live.test.mjs`、
-  `bash test/e2e-windows.sh`、`node test/windows-sandbox-probe.mjs`
+  `rustc --edition 2021 -D warnings test/e2e-windows.rs -o /tmp/e2e-windows-rs.exe && /tmp/e2e-windows-rs.exe`、
+  `node test/windows-sandbox-probe.mjs`
 - 設定カードの実ブラウザテスト（Windows 実機/VM でも可）:
   `npm install --no-save playwright-core@1.56.1` のうえで
-  `BROWSER_CARD=1 bash test/e2e.sh`（Linux）/
-  `BROWSER_CARD=1 bash test/e2e-windows.sh`（Windows）
+  `BROWSER_CARD=1 /tmp/e2e-rs`（Linux）/
+  `BROWSER_CARD=1 /tmp/e2e-windows-rs.exe`（Windows）
 
 ### 秘密情報スキャン（Betterleaks / Gitleaks）
 

@@ -80,7 +80,12 @@ jobs:
         shell: bash
         env:
           BROWSER_CARD: '1'
-        run: bash test/e2e-windows.sh
+        run: |
+          set -euo pipefail
+          e2e_bin_posix="$(cygpath -u "$RUNNER_TEMP")/e2e-windows-rs.exe"
+          e2e_bin_win="$(cygpath -w "$e2e_bin_posix")"
+          rustc --edition 2021 -D warnings test/e2e-windows.rs -o "$e2e_bin_win"
+          "$e2e_bin_posix"
 
       - name: Upload the browser-card failure screenshot
         if: failure()

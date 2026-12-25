@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const HELP: &str = "\nRuns the local verification loop for this repository.\n\n  syntax -> unit tests -> Linux Web E2E -> (optional) secret scan\n\nThe GitHub workflows remain the authority (linux-tests / windows-smoke /\ngitleaks); this script reproduces the Linux-runnable half locally so a change\ncan be checked before pushing.\n\nUsage:\n  check-rs              # full loop\n  check-rs --fast       # skip the E2E (unit tests only)\n  SKIP_E2E=1 check-rs   # same as --fast\n";
+const HELP: &str = "\nRuns the local verification loop for this repository.\n\n  rustc -> node --check -> unit tests -> Linux Web E2E -> (optional) secret scan\n\nThe GitHub workflows remain the authority (linux-tests / windows-smoke /\ngitleaks); this script reproduces the Linux-runnable half locally so a change\ncan be checked before pushing.\n\nUsage:\n  rustc --edition 2021 -D warnings scripts/check.rs -o /tmp/check-rs\n  /tmp/check-rs              # full loop\n  /tmp/check-rs --fast       # skip the E2E (unit tests only)\n  SKIP_E2E=1 /tmp/check-rs   # same as --fast\n";
 
 struct Fatal {
     code: i32,
@@ -67,12 +67,35 @@ fn run() -> Result<()> {
         fast = true;
     }
 
-    println!("==> bash -n (shell scripts)");
-    let mut shell_scripts = collect_files("scripts", |name| has_extension(name, "sh"))?;
-    shell_scripts.extend(collect_files("test", |name| has_extension(name, "sh"))?);
-    shell_scripts.sort();
-    for script in shell_scripts {
-        run_command("bash", ["-n".into(), script])?;
+    let temp_dir = TempDirGuard::create()?;
+    println!("==> rustc --edition 2021 -D warnings (Rust scripts)");
+    let mut rust_scripts = collect_files("scripts", |name| has_extension(name, "rs"))?;
+    rust_scripts.extend(collect_files("test", |name| has_extension(name, "rs"))?);
+    rust_scripts.sort();
+    let mut e2e_binary: Option<PathBuf> = None;
+    for script in &rust_scripts {
+        let output_name = format!(
+            "{}{}",
+            script.replace(['/', '\\', '.'], "_"),
+            env::consts::EXE_SUFFIX
+        );
+        let output_path = temp_dir.path().join(output_name);
+        let output_str = output_path.to_string_lossy().into_owned();
+        run_command(
+            "rustc",
+            [
+                "--edition".to_string(),
+                "2021".to_string(),
+                "-D".to_string(),
+                "warnings".to_string(),
+                script.clone(),
+                "-o".to_string(),
+                output_str,
+            ],
+        )?;
+        if Path::new(script) == Path::new("test/e2e.rs") {
+            e2e_binary = Some(output_path);
+        }
     }
 
     println!("==> node --check (module syntax)");
@@ -94,8 +117,11 @@ fn run() -> Result<()> {
     if fast {
         println!("==> skipping the Linux Web E2E (--fast / SKIP_E2E=1)");
     } else {
-        println!("==> bash test/e2e.sh (Linux Web host E2E)");
-        run_command("bash", ["test/e2e.sh".to_string()])?;
+        let binary = e2e_binary
+            .as_ref()
+            .ok_or_else(|| Fatal::message("test/e2e.rs was not found".to_string()))?;
+        println!("==> test/e2e.rs (Linux Web host E2E)");
+        run_command(binary, std::iter::empty::<&str>())?;
     }
 
     if command_exists("betterleaks") {
@@ -240,15 +266,59 @@ fn collect_files(
     Ok(files)
 }
 
-fn run_command<I, S>(program: &str, arguments: I) -> Result<()>
+struct TempDirGuard {
+    path: PathBuf,
+}
+
+impl TempDirGuard {
+    fn create() -> Result<Self> {
+        let base = env::temp_dir();
+        let pid = std::process::id();
+        for attempt in 0..100u32 {
+            let candidate = base.join(format!("dsh-gitbash-win-check-{pid}-{attempt}"));
+            match fs::create_dir(&candidate) {
+                Ok(()) => return Ok(Self { path: candidate }),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(Fatal::message(format!(
+                        "failed to create temp dir {}: {error}",
+                        candidate.display()
+                    )));
+                }
+            }
+        }
+        Err(Fatal::message(
+            "failed to allocate a unique temporary directory".to_string(),
+        ))
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn run_command<P, I, S>(program: P, arguments: I) -> Result<()>
 where
+    P: AsRef<OsStr>,
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let status = Command::new(program)
+    let program_ref = program.as_ref();
+    let status = Command::new(program_ref)
         .args(arguments)
         .status()
-        .map_err(|error| Fatal::message(format!("failed to start {program}: {error}")))?;
+        .map_err(|error| {
+            Fatal::message(format!(
+                "failed to start {}: {error}",
+                Path::new(program_ref).display()
+            ))
+        })?;
     if status.success() {
         Ok(())
     } else {

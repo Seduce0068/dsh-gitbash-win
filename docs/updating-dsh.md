@@ -41,7 +41,7 @@ cd work/dsh-gitbash-win
 # 2) テスト（Linux では Windows 専用 6 件が skip される）
 node --test test/*.test.mjs
 # 3) Linux の Web host E2E（一時 DSH_HOME を使う）
-bash test/e2e.sh
+rustc --edition 2021 -D warnings test/e2e.rs -o /tmp/e2e-rs && /tmp/e2e-rs
 # 4) Windows 実機/CI の live テスト（CI は windows-smoke が実行）
 #    node --test test/windows-live.test.mjs
 ```

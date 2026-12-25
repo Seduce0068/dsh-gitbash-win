@@ -22,6 +22,11 @@
 
 ### Changed
 
+- 検証・E2E スクリプトを純 Rust 版（`scripts/check.rs` / `test/e2e.rs` /
+  `test/e2e-windows.rs`）へ統一し、旧 `.sh`（`scripts/check.sh` / `test/e2e.sh` /
+  `test/e2e-windows.sh`）を削除。CI（`linux-tests.yml` / `windows-smoke.yml` /
+  `dist-integrity.yml`）・README・ドキュメント・配布 tarball の `SHA256SUMS` も Rust 正本へ切り替え。
+
 - DSH 本体の対象バージョンを `0.2.2-rc.3` へ追従（`package.json` / CI / ドキュメント）。
   - `engines.dsh` と `peerDependencies` は引き続き `>=0.2.2-rc.1 <0.3.0`。
   - `dsh.compatibility.dshReleases` に `0.2.2-rc.3` を追加。

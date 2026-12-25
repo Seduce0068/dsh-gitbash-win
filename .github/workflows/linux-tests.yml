@@ -51,5 +51,12 @@ jobs:
       - name: Unit tests (node:test)
         run: node --test test/*.test.mjs
 
+      - name: Compile Rust verification scripts
+        run: |
+          set -euo pipefail
+          rustc --edition 2021 -D warnings scripts/check.rs -o "$RUNNER_TEMP/check-rs"
+          rustc --edition 2021 -D warnings test/e2e.rs -o "$RUNNER_TEMP/e2e-rs"
+          rustc --edition 2021 -D warnings test/e2e-windows.rs -o "$RUNNER_TEMP/e2e-windows-rs"
+
       - name: Linux Web host end-to-end smoke
-        run: bash test/e2e.sh
+        run: '"$RUNNER_TEMP/e2e-rs"'
