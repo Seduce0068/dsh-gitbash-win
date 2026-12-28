@@ -10,8 +10,12 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
-const COMPARATOR_RE = /^(>=|<=|>|<|=)?\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
+const SEMVER_NUM = '(0|[1-9]\\d*)'
+const SEMVER_PRE_ID = '(0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)'
+const SEMVER_PATTERN = `${SEMVER_NUM}\\.${SEMVER_NUM}\\.${SEMVER_NUM}(?:-(${SEMVER_PRE_ID}(?:\\.${SEMVER_PRE_ID})*))?`
+const SEMVER_RE = new RegExp(`^${SEMVER_PATTERN}$`)
+const COMPARATOR_RE = new RegExp(`^(>=|<=|>|<|=)?\\s*(${SEMVER_PATTERN})$`)
+const ALLOWED_VERDICTS = new Set(['compatible'])
 
 export function parseSemver(version) {
   const match = SEMVER_RE.exec(String(version).trim())
@@ -62,6 +66,7 @@ export function satisfiesRange(version, range) {
   if (!parsed) return false
   const tokens = String(range).trim().split(/\s+/).filter(Boolean)
   if (tokens.length === 0) return false
+  let prereleaseOptIn = false
   for (const token of tokens) {
     const match = COMPARATOR_RE.exec(token)
     if (!match) {
@@ -69,6 +74,15 @@ export function satisfiesRange(version, range) {
     }
     const op = match[1] || '='
     const target = parseSemver(match[2])
+    if (
+      parsed.prerelease.length > 0 &&
+      target.prerelease.length > 0 &&
+      parsed.major === target.major &&
+      parsed.minor === target.minor &&
+      parsed.patch === target.patch
+    ) {
+      prereleaseOptIn = true
+    }
     const cmp = compareSemver(parsed, target)
     if (op === '>=' && cmp < 0) return false
     if (op === '<=' && cmp > 0) return false
@@ -76,22 +90,38 @@ export function satisfiesRange(version, range) {
     if (op === '<' && cmp >= 0) return false
     if (op === '=' && cmp !== 0) return false
   }
+  if (parsed.prerelease.length > 0 && !prereleaseOptIn) return false
   return true
 }
 
 export function readDeclaredReleases(root) {
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   const releases = manifest?.dsh?.compatibility?.dshReleases
-  if (!releases || typeof releases !== 'object') {
+  if (!releases || typeof releases !== 'object' || Array.isArray(releases)) {
     throw new Error('package.json is missing dsh.compatibility.dshReleases')
   }
-  const compatible = Object.entries(releases)
-    .filter(([, verdict]) => verdict === 'compatible')
-    .map(([version]) => version)
+  const compatible = []
+  for (const [version, verdict] of Object.entries(releases)) {
+    if (!parseSemver(version)) {
+      throw new Error(`dshReleases entry "${version}" is not valid semver`)
+    }
+    if (typeof verdict !== 'string' || !ALLOWED_VERDICTS.has(verdict)) {
+      throw new Error(
+        `dshReleases entry "${version}" has unknown verdict "${String(verdict)}" ` +
+          `(allowed: ${[...ALLOWED_VERDICTS].join(', ')})`,
+      )
+    }
+    if (verdict === 'compatible') compatible.push(version)
+  }
   if (compatible.length === 0) {
     throw new Error('package.json dsh.compatibility.dshReleases has no compatible entries')
   }
   return { manifest, compatible }
+}
+
+export function hasBoundedToken(text, token) {
+  const escaped = String(token).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![0-9A-Za-z.-])${escaped}(?![0-9A-Za-z.-])`).test(String(text))
 }
 
 export function checkCompatibilityDrift(root) {
@@ -113,14 +143,12 @@ export function checkCompatibilityDrift(root) {
   }
 
   for (const version of compatible) {
-    if (!parseSemver(version)) {
-      errors.push(`dshReleases entry "${version}" is not valid semver`)
-    } else if (enginesRange && !satisfiesRange(version, enginesRange)) {
+    if (enginesRange && !satisfiesRange(version, enginesRange)) {
       errors.push(`dshReleases entry "${version}" is outside declared range "${enginesRange}"`)
     }
   }
 
-  const sorted = [...compatible].filter((v) => parseSemver(v)).sort(compareSemver)
+  const sorted = [...compatible].sort(compareSemver)
   const latest = sorted[sorted.length - 1]
 
   for (const workflow of ['linux-tests.yml', 'windows-smoke.yml']) {
@@ -141,10 +169,10 @@ export function checkCompatibilityDrift(root) {
   }
 
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
-  if (enginesRange && !readme.includes(enginesRange)) {
+  if (enginesRange && !hasBoundedToken(readme, enginesRange)) {
     errors.push(`README.md does not mention declared DSH range "${enginesRange}"`)
   }
-  if (latest && !readme.includes(latest)) {
+  if (latest && !hasBoundedToken(readme, latest)) {
     errors.push(`README.md does not mention latest verified DSH release "${latest}"`)
   }
 
@@ -154,21 +182,26 @@ export function checkCompatibilityDrift(root) {
 function main() {
   const args = process.argv.slice(2)
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-  if (args.includes('--json')) {
-    const { compatible } = readDeclaredReleases(root)
-    process.stdout.write(`${JSON.stringify(compatible)}\n`)
-    return
-  }
-  if (args.includes('--check')) {
-    const { errors, compatible, latest, range } = checkCompatibilityDrift(root)
-    if (errors.length > 0) {
-      for (const err of errors) {
-        console.error(`drift: ${err}`)
-      }
-      process.exit(1)
+  try {
+    if (args.includes('--json')) {
+      const { compatible } = readDeclaredReleases(root)
+      process.stdout.write(`${JSON.stringify(compatible)}\n`)
+      return
     }
-    console.log(`ok: range="${range}", releases=${JSON.stringify(compatible)}, latest="${latest}"`)
-    return
+    if (args.includes('--check')) {
+      const { errors, compatible, latest, range } = checkCompatibilityDrift(root)
+      if (errors.length > 0) {
+        for (const err of errors) {
+          console.error(`drift: ${err}`)
+        }
+        process.exit(1)
+      }
+      console.log(`ok: range="${range}", releases=${JSON.stringify(compatible)}, latest="${latest}"`)
+      return
+    }
+  } catch (error) {
+    console.error(`drift: ${error instanceof Error ? error.message : String(error)}`)
+    process.exit(1)
   }
   console.error('Usage: node scripts/dsh-matrix.mjs <--json|--check>')
   process.exit(2)

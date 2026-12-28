@@ -42,7 +42,14 @@ cd work/dsh-gitbash-win
 node --test test/*.test.mjs
 # 3) Linux の Web host E2E（一時 DSH_HOME を使う）
 rustc --edition 2021 -D warnings test/e2e.rs -o /tmp/e2e-rs && /tmp/e2e-rs
-# 4) Windows 実機/CI の live テスト（CI は windows-smoke が実行）
+# 4) tarball を再生成して SHA256SUMS を更新・検証
+#    package.json の files 対象（package.json / README.md / docs / scripts 等）を
+#    変更した場合は必須。dist-integrity.yml の sha256sum -c と一致させる
+npm pack >/dev/null
+sha256sum dsh-gitbash-win-0.1.0.tgz > SHA256SUMS
+sha256sum -c SHA256SUMS
+rm dsh-gitbash-win-0.1.0.tgz
+# 5) Windows 実機/CI の live テスト（CI は windows-smoke が実行）
 #    node --test test/windows-live.test.mjs
 ```
 

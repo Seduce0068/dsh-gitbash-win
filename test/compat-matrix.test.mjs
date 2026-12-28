@@ -6,19 +6,40 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONFIG_FIELD_NAMES } from '../lib/schema.js'
 import {
   checkCompatibilityDrift,
   compareSemver,
+  hasBoundedToken,
   readDeclaredReleases,
   satisfiesRange,
 } from '../scripts/dsh-matrix.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { manifest, compatible: declared } = readDeclaredReleases(root)
+
+function makeDriftFixture({ releases, readme }) {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-matrix-'))
+  mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
+  mkdirSync(join(dir, 'scripts'), { recursive: true })
+  const fixtureManifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  fixtureManifest.dsh.compatibility.dshReleases = releases
+  writeFileSync(join(dir, 'package.json'), `${JSON.stringify(fixtureManifest, null, 2)}\n`)
+  for (const workflow of ['linux-tests.yml', 'windows-smoke.yml']) {
+    cpSync(
+      join(root, '.github', 'workflows', workflow),
+      join(dir, '.github', 'workflows', workflow),
+    )
+  }
+  cpSync(join(root, 'scripts', 'dsh-matrix.mjs'), join(dir, 'scripts', 'dsh-matrix.mjs'))
+  writeFileSync(join(dir, 'README.md'), readme ?? readFileSync(join(root, 'README.md'), 'utf8'))
+  return dir
+}
 
 test('at least the three rc releases are declared compatible', () => {
   assert.deepEqual(
@@ -55,7 +76,55 @@ test('every declared compatible release satisfies the declared range', () => {
   assert.equal(satisfiesRange('0.2.2', range), true)
   assert.equal(satisfiesRange('0.2.1', range), false)
   assert.equal(satisfiesRange('0.3.0', range), false)
+  assert.equal(satisfiesRange('0.2.2-rc.4', range), true)
+  assert.equal(satisfiesRange('0.2.3-rc.1', range), false)
+  assert.equal(satisfiesRange('0.3.0-rc.1', range), false)
+  assert.equal(satisfiesRange('0.2.3-rc.1', '>=0.2.3-rc.1 <0.3.0'), true)
   assert.ok(compareSemver('0.2.2-rc.3', '0.2.2') < 0)
+})
+
+test('README matching requires bounded tokens, not partial version prefixes', () => {
+  assert.equal(hasBoundedToken('DSH `0.2.2-rc.3`', '0.2.2'), false)
+  assert.equal(hasBoundedToken('DSH `0.2.2`', '0.2.2'), true)
+  assert.equal(hasBoundedToken('range `>=0.2.2-rc.1 <0.3.0`', '>=0.2.2-rc.1 <0.3.0'), true)
+})
+
+test('dshReleases metadata validation rejects unknown verdicts and bad semver', () => {
+  for (const [releases, pattern] of [
+    [{ '0.2.2-rc.1': 'compatable' }, /unknown verdict "compatable"/],
+    [{ '01.2.3': 'compatible' }, /not valid semver/],
+  ]) {
+    const fixture = makeDriftFixture({ releases })
+    try {
+      assert.throws(() => readDeclaredReleases(fixture), pattern)
+      assert.throws(() => checkCompatibilityDrift(fixture), pattern)
+      const result = spawnSync(
+        process.execPath,
+        [join(fixture, 'scripts', 'dsh-matrix.mjs'), '--json'],
+        { encoding: 'utf8' },
+      )
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, pattern)
+      assert.equal(result.stdout, '')
+    } finally {
+      rmSync(fixture, { recursive: true, force: true })
+    }
+  }
+})
+
+test('README drift rejects a missing exact latest release even when an rc suffix exists', () => {
+  const fixture = makeDriftFixture({ releases: { '0.2.2': 'compatible' } })
+  try {
+    const result = checkCompatibilityDrift(fixture)
+    assert.ok(
+      result.errors.some((err) =>
+        err.includes('does not mention latest verified DSH release "0.2.2"'),
+      ),
+      `expected latest-release README error, got: ${result.errors.join('; ')}`,
+    )
+  } finally {
+    rmSync(fixture, { recursive: true, force: true })
+  }
 })
 
 test('CI matrices, README, and compatibility metadata have no drift', () => {
