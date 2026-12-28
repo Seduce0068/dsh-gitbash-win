@@ -12,10 +12,10 @@
 
 | 箇所 | 内容 |
 |---|---|
-| `package.json` | 互換範囲の 3 箇所（`engines.dsh` / `dsh.compatibility.dsh` / `peerDependencies['@deepseek-ai/dsh']`）と `dsh.compatibility.dshReleases` の対象版。3 箇所の文字列は必ず同一（`test/compat-matrix.test.mjs` が検査） |
+| `package.json` | 互換範囲の 3 箇所（`engines.dsh` / `dsh.compatibility.dsh` / `peerDependencies['@deepseek-ai/dsh']`）と `dsh.compatibility.dshReleases` の対象版。3 箇所の文字列は必ず同一（`scripts/dsh-matrix.mjs --check` / `test/compat-matrix.test.mjs` が検査）。`dshReleases` が CI smoke マトリクスの単一ソース |
 | `lib/host-modules.js` | `@deepseek-ai/*` のバージョン一致チェック（DSH release は DSH 版、cordis/schemastery は DSH 自身の依存ツリーを基準。不一致は `DSH_HOST_MODULE_VERSION_MISMATCH`。`DSH_GITBASH_ALLOW_HOST_VERSION_MISMATCH=1` は明示上書き）。解決失敗メッセージに版を埋め込まないこと |
-| `.github/workflows/windows-smoke.yml` | `dsh-version` matrix（rc.1 / rc.2 / rc.3）と `npm install` の `${{ matrix.dsh-version }}` 参照 |
-| `.github/workflows/linux-tests.yml` | 同上（ubuntu-latest のテスト/E2E 用） |
+| `.github/workflows/windows-smoke.yml` / `.github/workflows/linux-tests.yml` | `scripts/dsh-matrix.mjs` 経由で `package.json` の `dsh.compatibility.dshReleases` から `dsh-version` マトリクスを自動生成（ワークフロー側の版リスト手更新は不要） |
+| `.github/workflows/dist-integrity.yml` | tarball 一致に加え、`scripts/dsh-matrix.mjs --check` と `test/compat-matrix.test.mjs` で宣言レンジ・`dshReleases`・README・CI マトリクス参照のドリフトを機械チェック |
 | `test/compat-matrix.test.mjs` | 互換宣言・CI matrix・互換範囲の期待値。版を変えたらここも更新 |
 | `DESIGN.md` | 対象ホスト・アーキテクチャ（§1）、executor 設定（§3.1）、ホスト解決とバージョン一致（§5）、パッチ設定（§8） |
 | `README.md` | 必要環境の DSH 版・Node 版 |

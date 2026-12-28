@@ -15,8 +15,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prepare:
+    name: Resolve DSH compatibility matrix
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      dsh-versions: ${{ steps.matrix.outputs.dsh-versions }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Emit verified DSH version matrix from package.json
+        id: matrix
+        run: |
+          set -euo pipefail
+          node scripts/dsh-matrix.mjs --check
+          versions="$(node scripts/dsh-matrix.mjs --json)"
+          echo "dsh-versions=${versions}" >> "$GITHUB_OUTPUT"
+
   linux-tests:
     name: Linux unit + Web E2E (DSH ${{ matrix.dsh-version }})
+    needs: prepare
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -24,7 +50,7 @@ jobs:
       # failing DSH version must not hide the results of the others.
       fail-fast: false
       matrix:
-        dsh-version: ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3']
+        dsh-version: ${{ fromJson(needs.prepare.outputs.dsh-versions) }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

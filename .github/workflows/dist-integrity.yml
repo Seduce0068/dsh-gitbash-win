@@ -47,7 +47,7 @@ jobs:
           [ ${#tgzs[@]} -eq 1 ] || { echo "expected exactly one packed tarball, found ${#tgzs[@]}: ${tgzs[*]}" >&2; exit 1; }
           tarball="${tgzs[0]}"
           entries="$(tar -tzf "$tarball")"
-          for f in package/package.json package/scripts/check.rs package/cordis.patch.yml; do
+          for f in package/package.json package/scripts/check.rs package/scripts/dsh-matrix.mjs package/cordis.patch.yml; do
             grep -qx "$f" <<< "$entries" || { echo "missing required tarball entry: $f" >&2; exit 1; }
           done
           pkg_json="$(tar -xOzf "$tarball" package/package.json)"
@@ -68,6 +68,12 @@ jobs:
               process.exit(1);
             }
           ' "$pkg_json"
+
+      - name: Verify DSH compatibility declaration and CI matrix parity
+        run: |
+          set -euo pipefail
+          node scripts/dsh-matrix.mjs --check
+          node --test test/compat-matrix.test.mjs
 
       - name: Upload the verified tarball
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
