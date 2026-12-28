@@ -100,6 +100,7 @@ fn run() -> Result<()> {
 
     println!("==> node --check (module syntax)");
     let mut modules = collect_files("lib", |name| has_extension(name, "js"))?;
+    modules.extend(collect_files("scripts", |name| has_extension(name, "mjs"))?);
     modules.extend(collect_files("test", |name| has_extension(name, "mjs"))?);
     modules.sort();
     for module in modules {

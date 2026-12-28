@@ -12,10 +12,10 @@
 
 | 箇所 | 内容 |
 |---|---|
-| `package.json` | 互換範囲の 3 箇所（`engines.dsh` / `dsh.compatibility.dsh` / `peerDependencies['@deepseek-ai/dsh']`）と `dsh.compatibility.dshReleases` の対象版。3 箇所の文字列は必ず同一（`test/compat-matrix.test.mjs` が検査） |
+| `package.json` | 互換範囲の 3 箇所（`engines.dsh` / `dsh.compatibility.dsh` / `peerDependencies['@deepseek-ai/dsh']`）と `dsh.compatibility.dshReleases` の対象版。3 箇所の文字列は必ず同一（`scripts/dsh-matrix.mjs --check` / `test/compat-matrix.test.mjs` が検査）。`dshReleases` が CI smoke マトリクスの単一ソース |
 | `lib/host-modules.js` | `@deepseek-ai/*` のバージョン一致チェック（DSH release は DSH 版、cordis/schemastery は DSH 自身の依存ツリーを基準。不一致は `DSH_HOST_MODULE_VERSION_MISMATCH`。`DSH_GITBASH_ALLOW_HOST_VERSION_MISMATCH=1` は明示上書き）。解決失敗メッセージに版を埋め込まないこと |
-| `.github/workflows/windows-smoke.yml` | `dsh-version` matrix（rc.1 / rc.2 / rc.3）と `npm install` の `${{ matrix.dsh-version }}` 参照 |
-| `.github/workflows/linux-tests.yml` | 同上（ubuntu-latest のテスト/E2E 用） |
+| `.github/workflows/windows-smoke.yml` / `.github/workflows/linux-tests.yml` | `scripts/dsh-matrix.mjs` 経由で `package.json` の `dsh.compatibility.dshReleases` から `dsh-version` マトリクスを自動生成（ワークフロー側の版リスト手更新は不要） |
+| `.github/workflows/dist-integrity.yml` | tarball 一致に加え、`scripts/dsh-matrix.mjs --check` と `test/compat-matrix.test.mjs` で宣言レンジ・`dshReleases`・README・CI マトリクス参照のドリフトを機械チェック |
 | `test/compat-matrix.test.mjs` | 互換宣言・CI matrix・互換範囲の期待値。版を変えたらここも更新 |
 | `DESIGN.md` | 対象ホスト・アーキテクチャ（§1）、executor 設定（§3.1）、ホスト解決とバージョン一致（§5）、パッチ設定（§8） |
 | `README.md` | 必要環境の DSH 版・Node 版 |
@@ -42,7 +42,14 @@ cd work/dsh-gitbash-win
 node --test test/*.test.mjs
 # 3) Linux の Web host E2E（一時 DSH_HOME を使う）
 rustc --edition 2021 -D warnings test/e2e.rs -o /tmp/e2e-rs && /tmp/e2e-rs
-# 4) Windows 実機/CI の live テスト（CI は windows-smoke が実行）
+# 4) tarball を再生成して SHA256SUMS を更新・検証
+#    package.json の files 対象（package.json / README.md / docs / scripts 等）を
+#    変更した場合は必須。dist-integrity.yml の sha256sum -c と一致させる
+npm pack >/dev/null
+sha256sum dsh-gitbash-win-0.1.0.tgz > SHA256SUMS
+sha256sum -c SHA256SUMS
+rm dsh-gitbash-win-0.1.0.tgz
+# 5) Windows 実機/CI の live テスト（CI は windows-smoke が実行）
 #    node --test test/windows-live.test.mjs
 ```
 

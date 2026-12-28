@@ -41,7 +41,7 @@ Git Bash 実行器に差し替えてマウントしています。そのため *
 
 ## 必要環境
 
-- DeepSeek Harness `0.2.2-rc.3`（`engines.dsh: ">=0.2.2-rc.1 <0.3.0"` で確認されます）
+- DeepSeek Harness `0.2.2-rc.3`（互換許容レンジ `engines.dsh: ">=0.2.2-rc.1 <0.3.0"`。CI smoke マトリクスは `package.json` の `dsh.compatibility.dshReleases` を単一ソースとして自動生成し、検証済みリリースを都度追加する運用）
 - Node.js `>= 24.9.0`（DSH `0.2.2-rc.x` 本体の要件）
 - Windows 10 / 11
 - [Git for Windows](https://gitforwindows.org/)（`bash.exe` を含むもの）
