@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const HELP: &str = "\nRuns the local verification loop for this repository.\n\n  rustc -> node --check -> unit tests -> Linux Web E2E -> (optional) secret scan\n\nThe GitHub workflows remain the authority (linux-tests / windows-smoke /\ngitleaks); this script reproduces the Linux-runnable half locally so a change\ncan be checked before pushing.\n\nUsage:\n  rustc --edition 2021 -D warnings scripts/check.rs -o /tmp/check-rs\n  /tmp/check-rs              # full loop\n  /tmp/check-rs --fast       # skip the E2E (unit tests only)\n  SKIP_E2E=1 /tmp/check-rs   # same as --fast\n";
+const HELP: &str = "\nRuns the local verification loop for this repository.\n\n  rustc -> node --check -> unit tests -> host E2E -> dist/matrix checks -> secret scan\n\nThe GitHub workflows remain the authority (linux-tests / windows-smoke /\ndist-integrity / gitleaks); this script reproduces the locally runnable\nverification loop so a change can be checked before pushing.\n\nUsage:\n  rustc --edition 2021 -D warnings scripts/check.rs -o /tmp/check-rs\n  /tmp/check-rs              # full loop\n  /tmp/check-rs --fast       # skip the E2E (unit tests only)\n  /tmp/check-rs --skip-dist  # skip npm pack / SHA256SUMS verification\n  SKIP_E2E=1 /tmp/check-rs   # same as --fast\n  SKIP_DIST=1 /tmp/check-rs  # same as --skip-dist\n";
 
 struct Fatal {
     code: i32,
@@ -50,9 +50,11 @@ fn run() -> Result<()> {
         .map_err(|error| Fatal::message(format!("failed to enter {}: {error}", root.display())))?;
 
     let mut fast = false;
+    let mut skip_dist = false;
     for argument in env::args().skip(1) {
         match argument.as_str() {
             "--fast" => fast = true,
+            "--skip-dist" => skip_dist = true,
             "-h" | "--help" => {
                 print!("{HELP}");
                 return Ok(());
@@ -66,6 +68,9 @@ fn run() -> Result<()> {
     if env::var("SKIP_E2E").ok().as_deref() == Some("1") {
         fast = true;
     }
+    if env::var("SKIP_DIST").ok().as_deref() == Some("1") {
+        skip_dist = true;
+    }
 
     let temp_dir = TempDirGuard::create()?;
     println!("==> rustc --edition 2021 -D warnings (Rust scripts)");
@@ -73,6 +78,11 @@ fn run() -> Result<()> {
     rust_scripts.extend(collect_files("test", |name| has_extension(name, "rs"))?);
     rust_scripts.sort();
     let mut e2e_binary: Option<PathBuf> = None;
+    let e2e_script = if cfg!(windows) {
+        Path::new("test/e2e-windows.rs")
+    } else {
+        Path::new("test/e2e.rs")
+    };
     for script in &rust_scripts {
         let output_name = format!(
             "{}{}",
@@ -93,7 +103,7 @@ fn run() -> Result<()> {
                 output_str,
             ],
         )?;
-        if Path::new(script) == Path::new("test/e2e.rs") {
+        if Path::new(script) == e2e_script {
             e2e_binary = Some(output_path);
         }
     }
@@ -116,13 +126,28 @@ fn run() -> Result<()> {
     run_command("node", test_args)?;
 
     if fast {
-        println!("==> skipping the Linux Web E2E (--fast / SKIP_E2E=1)");
+        println!("==> skipping the host E2E (--fast / SKIP_E2E=1)");
     } else {
-        let binary = e2e_binary
-            .as_ref()
-            .ok_or_else(|| Fatal::message("test/e2e.rs was not found".to_string()))?;
-        println!("==> test/e2e.rs (Linux Web host E2E)");
+        let label = if cfg!(windows) {
+            "test/e2e-windows.rs (Windows host E2E)"
+        } else {
+            "test/e2e.rs (Linux Web host E2E)"
+        };
+        let binary = e2e_binary.as_ref().ok_or_else(|| {
+            Fatal::message(format!("{} was not found", e2e_script.display()))
+        })?;
+        println!("==> {label}");
         run_command(binary, std::iter::empty::<&str>())?;
+    }
+
+    println!("==> node scripts/dsh-matrix.mjs --check");
+    run_command("node", ["scripts/dsh-matrix.mjs".to_string(), "--check".to_string()])?;
+
+    if skip_dist {
+        println!("==> skipping dist integrity (--skip-dist / SKIP_DIST=1)");
+    } else {
+        println!("==> npm pack + SHA256SUMS verification");
+        run_dist_integrity(temp_dir.path())?;
     }
 
     if command_exists("betterleaks") {
@@ -131,8 +156,12 @@ fn run() -> Result<()> {
             "betterleaks",
             ["git", "--no-banner", "--redact", "."].map(String::from),
         )?;
+    } else if env::var("SKIP_BETTERLEAKS").ok().as_deref() == Some("1") {
+        println!("warning: betterleaks not installed; skipping the secret scan because SKIP_BETTERLEAKS=1 (CI still scans on push).");
     } else {
-        println!("betterleaks is not installed; skipping the primary secret scan (CI scans on push).");
+        return Err(Fatal::message(
+            "betterleaks is not installed; blocking (fail-closed). Install betterleaks or re-run with SKIP_BETTERLEAKS=1 to explicitly opt out.".to_string(),
+        ));
     }
 
     if command_exists("gitleaks") {
@@ -149,6 +178,78 @@ fn run() -> Result<()> {
     }
 
     println!("All checks passed.");
+    Ok(())
+}
+
+fn run_dist_integrity(temp_dir: &Path) -> Result<()> {
+    let dist_dir = temp_dir.join("dist");
+    fs::create_dir_all(&dist_dir).map_err(|error| {
+        Fatal::message(format!("failed to create {}: {error}", dist_dir.display()))
+    })?;
+    let dist_dir_str = dist_dir.to_string_lossy().into_owned();
+    let npm_args = vec![
+        "pack".to_string(),
+        "--pack-destination".to_string(),
+        dist_dir_str.clone(),
+    ];
+    if cfg!(windows) {
+        let mut cmd_args = vec!["/C".to_string(), "npm".to_string()];
+        cmd_args.extend(npm_args);
+        run_command("cmd", cmd_args)?;
+    } else {
+        run_command("npm", npm_args)?;
+    }
+
+    let mut tgzs: Vec<PathBuf> = fs::read_dir(&dist_dir)
+        .map_err(|error| Fatal::message(format!("failed to read {}: {error}", dist_dir.display())))?
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|p| p.extension().and_then(OsStr::to_str) == Some("tgz"))
+        .collect();
+    tgzs.sort();
+    if tgzs.len() != 1 {
+        return Err(Fatal::message(format!(
+            "expected exactly one packed tarball in {}, found {}",
+            dist_dir.display(),
+            tgzs.len()
+        )));
+    }
+    let tarball = &tgzs[0];
+    let tarball_name = tarball
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or_else(|| Fatal::message("packed tarball name is not valid UTF-8".to_string()))?
+        .to_string();
+    let tarball_str = tarball.to_string_lossy().into_owned();
+
+    let js = r#"
+const fs = require('fs');
+const crypto = require('crypto');
+const tarball = process.argv[1];
+const sumsPath = process.argv[2];
+const expectedName = process.argv[3];
+const sums = fs.readFileSync(sumsPath, 'utf8').trim().split(/\n/).filter(Boolean);
+const line = sums.find(l => l.trim().endsWith(' ' + expectedName) || l.trim().endsWith('*' + expectedName));
+if (!line) { console.error('SHA256SUMS has no entry for ' + expectedName); process.exit(2); }
+const expected = line.trim().split(/\s+/)[0].toLowerCase();
+const actual = crypto.createHash('sha256').update(fs.readFileSync(tarball)).digest('hex');
+if (actual !== expected) {
+  console.error('SHA256SUMS mismatch for ' + expectedName);
+  console.error('expected: ' + expected);
+  console.error('actual:   ' + actual);
+  process.exit(1);
+}
+console.log('SHA256SUMS OK: ' + expectedName);
+"#;
+    run_command(
+        "node",
+        [
+            "-e".to_string(),
+            js.to_string(),
+            tarball_str,
+            "SHA256SUMS".to_string(),
+            tarball_name,
+        ],
+    )?;
     Ok(())
 }
 

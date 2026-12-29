@@ -58,7 +58,9 @@ rustc --edition 2021 -D warnings test/e2e-windows.rs -o /tmp/e2e-windows-rs
   weaken ACL sandbox fail-closed policy.
 - Whenever any file listed in `package.json` `files` changes, regenerate
   `SHA256SUMS` so `dist-integrity.yml` passes.
-- For DSH version upgrades, follow [docs/updating-dsh.md](docs/updating-dsh.md)
-  and update `package.json` and workflow matrices.
+- For DSH version upgrades, follow [docs/updating-dsh.md](docs/updating-dsh.md).
+  `package.json` (`dsh.compatibility.dshReleases`) is the single source of
+  truth and workflow matrices are derived automatically via
+  `scripts/dsh-matrix.mjs` (do not manually edit them).
 - Pin GitHub Actions by full commit SHA with `persist-credentials: false`,
   `permissions: contents: read`, and explicit `timeout-minutes`.
