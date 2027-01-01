@@ -5,7 +5,7 @@
  * a fresh Cordis root context with the host-resolved (never vendored) official
  * services — `dsh-system-prompt`, `dsh-tools`, `dsh-shell-env`,
  * `dsh-working-directory`, `dsh-subprocess-local`, and
- * `dsh-tool-executor-native` — then mount `lib/index.js` exactly like a loader
+ * `dsh-tool-registry-native` — then mount `lib/index.js` exactly like a loader
  * row. The plugin then isolates its own `shell` service, mounts the private
  * `GitBashExecutor` there, and mounts the official `@deepseek-ai/dsh-tool-bash`
  * object plugin into the same isolate.
@@ -18,7 +18,7 @@
  * - the routing prompt section is assembled by the real SystemPrompt service
  *   in the slot right after the official pwsh guidance;
  * - `GET /dsh-gitbash-win/status` answers the DESIGN §6.1 payload, is fenced by
- *   `connection.requestRejection`, allows only GET, and maps failures to JSON;
+ *   `auth: 'required'` / `connection.admit`, allows only GET, and maps failures to JSON;
  * - disposing the row fiber unregisters the tool, the prompt section, and the
  *   route, leaving the official composition untouched.
  *
@@ -45,7 +45,7 @@ const toolsModule = await hostImport('@deepseek-ai/dsh-tools')
 const shellEnvModule = await hostImport('@deepseek-ai/dsh-shell-env')
 const workingDirectoryModule = await hostImport('@deepseek-ai/dsh-working-directory')
 const subprocessModule = await hostImport('@deepseek-ai/dsh-subprocess-local')
-const nativeExecutorModule = await hostImport('@deepseek-ai/dsh-tool-executor-native')
+const nativeExecutorModule = await hostImport('@deepseek-ai/dsh-tool-registry-native')
 
 /** Status route path (DESIGN §6.1). */
 const STATUS_PATH = '/dsh-gitbash-win/status'
@@ -106,18 +106,18 @@ function fakeRequest(method = 'GET') {
  * Mount the real host composition and the plugin row.
  * @param {object} [options] - mount options.
  * @param {object} [options.config] - row config override (defaults to DESIGN §8).
- * @param {(req: object) => number|undefined} [options.requestRejection] - trust fence behavior.
+ * @param {(req: object) => { peer?: object, rejection?: number }} [options.admit] - trust fence behavior.
  * @param {boolean} [options.headless] - omit the Web host services (headless/TUI composition).
  * @returns {Promise<object>} the mounted host handle.
  */
-async function mountHost({ config = ROW_CONFIG, requestRejection, headless = false } = {}) {
+async function mountHost({ config = ROW_CONFIG, admit, headless = false } = {}) {
   // These Linux mounts are deliberate validation runs; production relies on
   // cordis.patch.yml disabling the row off Windows.
   process.env.DSH_GITBASH_ALLOW_NON_WINDOWS ??= '1'
   const root = new Context()
   const routes = []
   const warnings = []
-  const connection = { requestRejection: requestRejection ?? (() => undefined) }
+  const connection = { admit: admit ?? (() => ({ peer: { id: 'test-peer' } })) }
   const sandboxPolicy = {
     defaultMode: 'danger-full-access',
     resolve: () => ({ mode: 'danger-full-access' }),
@@ -166,7 +166,7 @@ async function mountHost({ config = ROW_CONFIG, requestRejection, headless = fal
   // Mount the plugin exactly like the loader row does: module namespace + config.
   const fiber = root.plugin(plugin, config)
   await fiber
-  await waitFor(() => root.get('tools').schemas().some((schema) => schema.name === 'bash'), 'the official bash tool registration')
+  await waitFor(() => root.get('tools').getAll().some((schema) => schema.name === 'bash'), 'the official bash tool registration')
 
   let disposed = false
   /** Tear the row down and remove its scratch home; idempotent. */
@@ -196,14 +196,27 @@ function statusRoute(routes) {
   const matches = routes.filter((route) => route.path === STATUS_PATH)
   assert.equal(matches.length, 1, 'the plugin registers exactly one status route')
   assert.equal(matches[0].kind, 'exact', 'status route is an exact-path route')
+  assert.equal(matches[0].auth, 'required', 'status route requires WebServer authorization')
   assert.equal(typeof matches[0].handler, 'function', 'status route carries a handler')
   return matches[0]
 }
 
+/** Read the active section definition from the global prompt layer (handles DSH 0.4 Registration[]). */
+function activePromptSection(systemPrompt, name) {
+  const raw = systemPrompt.layers.global.sections.get(name)
+  if (raw === undefined) return undefined
+  if (Array.isArray(raw)) {
+    const active = raw.filter((entry) => entry?.disposedAt === undefined)
+    const latest = active.at(-1)
+    return latest?.definition ?? latest
+  }
+  return raw?.definition ?? raw
+}
+
 /** Drive the status handler with a fake request and return the fake response. */
-async function callStatus(route, { method = 'GET' } = {}) {
+async function callStatus(route, { method = 'GET', peer } = {}) {
   const response = new FakeResponse()
-  await route.handler(fakeRequest(method), response)
+  await route.handler(fakeRequest(method), response, peer)
   return response
 }
 
@@ -245,7 +258,7 @@ test('mounts the official bash tool on a private isolated shell and leaves root 
   await withHost({ config: { ...ROW_CONFIG, bashPath: '/bin/bash' } }, async ({ root }) => {
     assert.equal(root.get('shell'), undefined, 'the root shell service must never be registered by this plugin')
 
-    const schemas = root.get('tools').schemas()
+    const schemas = root.get('tools').getAll()
     const bash = schemas.find((schema) => schema.name === 'bash')
     assert.ok(bash !== undefined, 'the official tool-bash plugin registers the model-facing "bash" tool')
     assert.match(bash.description, /^Execute a bash command/, 'the tool keeps the official bash description (no fork)')
@@ -264,9 +277,9 @@ test('mounts the official bash tool on a private isolated shell and leaves root 
 test('AgentTeam/PTC 後も bash グローバルツールが tools レジストリとモデル提示ツール一覧に見え続ける（可視性の代替検証）', async () => {
   await withHost({ config: { ...ROW_CONFIG, bashPath: '/bin/bash' } }, async ({ root }) => {
     // 可視性そのもの: mountHost 後の tools レジストリに name === 'bash' が存在する。
-    const schemas = root.get('tools').schemas()
+    const schemas = root.get('tools').getAll()
     const bash = schemas.find((schema) => schema.name === 'bash')
-    assert.ok(bash !== undefined, 'mountHost 後の tools.schemas() に name === "bash" が存在する')
+    assert.ok(bash !== undefined, 'mountHost 後の tools.getAll() に name === "bash" が存在する')
     assert.match(bash.description, /^Execute a bash command/, '公式 bash ツールの説明が維持されている（fork ではない）')
 
     // モデルが実際に受け取るツール一覧 (= assemble 結果) にも bash が載っていること。
@@ -292,7 +305,7 @@ test('headless/TUI composition: the bash tool mounts and executes without a Web 
   await withHost({ headless: true, config: { ...ROW_CONFIG, bashPath: '/bin/bash' } }, async ({ root, routes }) => {
     assert.equal(root.get('webServer'), undefined, 'no Web host services are composed in headless mode')
     assert.equal(routes.length, 0, 'the status route waits for the Web host and stays absent')
-    assert.ok(root.get('tools').schemas().some((schema) => schema.name === 'bash'), 'the global bash tool is registered')
+    assert.ok(root.get('tools').getAll().some((schema) => schema.name === 'bash'), 'the global bash tool is registered')
     const result = await runBash(root, 'echo headless-ok')
     assert.equal(result.isError, false, 'the tool runs without a Web host')
     assert.match(result.content[0].text, /headless-ok/)
@@ -302,7 +315,7 @@ test('headless/TUI composition: the bash tool mounts and executes without a Web 
 test('adds the bash/pwsh routing section right after the official pwsh slot', async () => {
   await withHost({ config: { ...ROW_CONFIG, bashPath: '/bin/bash' } }, async ({ root }) => {
     const systemPrompt = root.get('systemPrompt')
-    const section = systemPrompt.layers.global.sections.get(ROUTING_SECTION)
+    const section = activePromptSection(systemPrompt, ROUTING_SECTION)
     assert.ok(section !== undefined, 'routing section is registered in the global prompt layer')
     assert.equal(section.order, systemPrompt.getSectionOrder('TOOL_PWSH') + 1, 'placed immediately after TOOL_PWSH')
     assert.ok(section.order > systemPrompt.getSectionOrder('TOOL_BASH'), 'bash routing follows the generic bash tool slot')
@@ -402,24 +415,29 @@ test('status route is fenced: connection first, GET only, failures mapped to JSO
     }
 
     // The connection trust fence wins over everything and leaks nothing.
-    connection.requestRejection = () => 403
+    connection.admit = () => ({ rejection: 403 })
     const rejected = await callStatus(route)
-    assert.equal(rejected.statusCode, 403, 'connection.requestRejection status is used verbatim')
+    assert.equal(rejected.statusCode, 403, 'connection.admit rejection status is used verbatim')
     assert.equal(rejected.body, '', 'an untrusted caller gets no detection data')
     assert.equal(rejected.headers['content-type'], undefined, 'no JSON content type on rejection')
     assert.equal(rejected.headers['cache-control'], 'no-store', 'rejections are not cacheable')
 
     // A broken fence fails closed with a JSON error, never with detection data.
-    connection.requestRejection = () => {
+    connection.admit = () => {
       throw new Error('connection service unavailable')
     }
     const fenceBroken = await callStatus(route)
     assert.equal(fenceBroken.statusCode, 500)
     assert.equal(jsonBody(fenceBroken).error, 'authorization fence unavailable')
 
+    // When WebServer has already authorized the request and passed PeerScope,
+    // the handler trusts that peer without re-invoking connection.admit().
+    const preAuthorized = await callStatus(route, { peer: { id: 'web-peer' } })
+    assert.equal(preAuthorized.statusCode, 200, 'pre-authorized PeerScope from WebServer succeeds')
+
     // An out-of-contract fence answer fails closed and leaks no detection data.
     for (const bad of [0, 99, 600, '403', NaN]) {
-      connection.requestRejection = () => bad
+      connection.admit = () => ({ rejection: bad })
       const invalid = await callStatus(route)
       assert.equal(invalid.statusCode, 500, `${String(bad)} is not a valid HTTP status`)
       assert.equal(jsonBody(invalid).error, 'authorization fence returned an invalid status')
@@ -428,7 +446,7 @@ test('status route is fenced: connection first, GET only, failures mapped to JSO
     }
 
     // Ordinary handler errors become 500 JSON {error}.
-    connection.requestRejection = () => undefined
+    connection.admit = () => ({ peer: { id: 'test-peer' } })
     Object.defineProperty(sandboxPolicy, 'defaultMode', {
       configurable: true,
       get() {
@@ -448,15 +466,15 @@ test('disposing the row fiber unregisters tool, prompt section, and route', asyn
   const { root, routes } = host
   try {
     const systemPrompt = root.get('systemPrompt')
-    assert.ok(root.get('tools').schemas().some((schema) => schema.name === 'bash'))
-    assert.ok(systemPrompt.layers.global.sections.get(ROUTING_SECTION) !== undefined)
+    assert.ok(root.get('tools').getAll().some((schema) => schema.name === 'bash'))
+    assert.ok(activePromptSection(systemPrompt, ROUTING_SECTION) !== undefined)
     assert.equal(routes.filter((route) => route.path === STATUS_PATH).length, 1)
 
     await host.dispose()
-    await waitFor(() => !root.get('tools').schemas().some((schema) => schema.name === 'bash'), 'bash tool unregistration')
+    await waitFor(() => !root.get('tools').getAll().some((schema) => schema.name === 'bash'), 'bash tool unregistration')
 
-    assert.equal(root.get('tools').schemas().some((schema) => schema.name === 'bash'), false, 'tool unregistered')
-    assert.equal(systemPrompt.layers.global.sections.get(ROUTING_SECTION), undefined, 'routing section unregistered')
+    assert.equal(root.get('tools').getAll().some((schema) => schema.name === 'bash'), false, 'tool unregistered')
+    assert.equal(activePromptSection(systemPrompt, ROUTING_SECTION), undefined, 'routing section unregistered')
     assert.equal(routes.length, 0, 'status route unregistered')
     const assembly = await systemPrompt.assemble({})
     assert.equal(assembly.sections.some((entry) => entry.name === ROUTING_SECTION), false, 'no routing text in the assembled prompt')
@@ -473,7 +491,7 @@ test('a forced non-Windows mount warns once and still mounts the tool', { skip: 
       (message) => message.type === 'warn' && String(message.args[0] ?? '').includes('this plugin targets Windows'),
     )
     assert.equal(platformWarnings.length, 1, 'exactly one platform warning per mount')
-    assert.ok(root.get('tools').schemas().some((schema) => schema.name === 'bash'), 'the forced row still works')
+    assert.ok(root.get('tools').getAll().some((schema) => schema.name === 'bash'), 'the forced row still works')
   })
 })
 
