@@ -367,7 +367,7 @@ test('forwards initScript as BASH_ENV to the isolated executor', async () => {
   }
 })
 
-test('serves the DESIGN §6.1 status payload as no-store JSON', async () => {
+test('serves the DESIGN §6.1 status payload as no-store JSON', { skip: process.platform === 'win32' ? 'POSIX host assumption: real Windows detects Git Bash' : false }, async () => {
   await withHost({ config: ROW_CONFIG }, async ({ routes }) => {
     const response = await callStatus(statusRoute(routes))
     assert.equal(response.statusCode, 200)
@@ -385,7 +385,7 @@ test('serves the DESIGN §6.1 status payload as no-store JSON', async () => {
   })
 })
 
-test('reports a configured POSIX bash path and an explicit unconfined fallback', async () => {
+test('reports a configured POSIX bash path and an explicit unconfined fallback', { skip: process.platform === 'win32' ? 'POSIX host assumption: real Windows detects Git Bash' : false }, async () => {
   await withHost({ config: { ...ROW_CONFIG, bashPath: '/bin/bash', sandboxFallback: 'unconfined' } }, async ({ routes }) => {
     const payload = jsonBody(await callStatus(statusRoute(routes)))
     assert.equal(payload.bashPath.configured, '/bin/bash')
