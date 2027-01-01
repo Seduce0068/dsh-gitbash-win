@@ -112,7 +112,7 @@ const buttonByText = (text) => `[...document.querySelectorAll('button,[role="but
 // Stable hook on plugin buttons (survives useId()-generated DOM ids and locale
 // changes). Scoped to this card so an identically-named action elsewhere cannot
 // be clicked by mistake.
-const buttonByAction = (action) => `[...document.querySelectorAll('[data-plugin="dsh-gitbash-win"] [data-action="${action}"]')].find((el) => el.getClientRects().length > 0)`
+const buttonByAction = (action) => `[...document.querySelectorAll('.gitbash-win-card[data-plugin="dsh-gitbash-win"] [data-action="${action}"]')].find((el) => el.getClientRects().length > 0)`
 // Portal menu items append their keyboard shortcut to innerText on some builds
 // ("Settings Ctrl + Alt + ,"), so match a whole-word prefix as well.
 const menuItemByLabel = (labels) => `[...document.querySelectorAll('[role="menuitem"],button')].find((el) => {
@@ -243,7 +243,7 @@ async function openGitBashCard(page) {
     return true
   }, GIT_BASH_ENTRY_SELECTOR)
   if (!clicked) await fail('Git Bash entry button not found')
-  await page.waitForSelector('[data-plugin="dsh-gitbash-win"]', { timeout: 20000 })
+  await page.waitForSelector('.gitbash-win-card[data-plugin="dsh-gitbash-win"]', { timeout: 20000 })
   await page.waitForTimeout(500)
 }
 
@@ -291,7 +291,7 @@ try {
   await openGitBashCard(page)
   log('settings card opened')
 
-  const card = page.locator('[data-plugin="dsh-gitbash-win"]')
+  const card = page.locator('.gitbash-win-card[data-plugin="dsh-gitbash-win"]')
   // React 18 useId() emits ids containing ':' (e.g. ":r0:-timeoutMs"), which
   // cannot be addressed with a CSS #id selector. Scope every control lookup to
   // the card via the stable data-* hooks instead.
