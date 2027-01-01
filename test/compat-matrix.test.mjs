@@ -41,11 +41,11 @@ function makeDriftFixture({ releases, readme }) {
   return dir
 }
 
-test('at least the three rc releases are declared compatible', () => {
+test('declared compatible releases include the verified DSH 0.4 release', () => {
   assert.deepEqual(
     [...declared].sort(),
-    ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3'],
-    'rc.1 / rc.2 / rc.3 must all be declared and exercised',
+    ['0.4.0-rc.2'],
+    '0.4.0-rc.2 must be declared and exercised',
   )
 })
 
@@ -61,7 +61,7 @@ test('the three compatibility range declarations stay identical', () => {
   const expected = manifest.engines.dsh
   assert.equal(manifest.dsh.compatibility.dsh, expected, 'compatibility.dsh must match engines.dsh')
   assert.equal(manifest.peerDependencies['@deepseek-ai/dsh'], expected, 'peerDependencies must match engines.dsh')
-  assert.match(expected, /^>=0\.2\.2-rc\.1 <0\.3\.0$/, 'unexpected range — update the checklist and this assertion together')
+  assert.match(expected, /^>=0\.4\.0-rc\.2 <0\.5\.0$/, 'unexpected range — update the checklist and this assertion together')
 })
 
 test('every declared compatible release satisfies the declared range', () => {
@@ -73,20 +73,21 @@ test('every declared compatible release satisfies the declared range', () => {
       `declared release ${version} must satisfy ${range}`,
     )
   }
-  assert.equal(satisfiesRange('0.2.2', range), true)
-  assert.equal(satisfiesRange('0.2.1', range), false)
-  assert.equal(satisfiesRange('0.3.0', range), false)
-  assert.equal(satisfiesRange('0.2.2-rc.4', range), true)
-  assert.equal(satisfiesRange('0.2.3-rc.1', range), false)
-  assert.equal(satisfiesRange('0.3.0-rc.1', range), false)
-  assert.equal(satisfiesRange('0.2.3-rc.1', '>=0.2.3-rc.1 <0.3.0'), true)
-  assert.ok(compareSemver('0.2.2-rc.3', '0.2.2') < 0)
+  assert.equal(satisfiesRange('0.4.0', range), true)
+  assert.equal(satisfiesRange('0.4.0-rc.1', range), false)
+  assert.equal(satisfiesRange('0.3.9', range), false)
+  assert.equal(satisfiesRange('0.5.0', range), false)
+  assert.equal(satisfiesRange('0.4.0-rc.3', range), true)
+  assert.equal(satisfiesRange('0.4.1-rc.1', range), false)
+  assert.equal(satisfiesRange('0.5.0-rc.1', range), false)
+  assert.equal(satisfiesRange('0.4.1-rc.1', '>=0.4.1-rc.1 <0.5.0'), true)
+  assert.ok(compareSemver('0.4.0-rc.2', '0.4.0') < 0)
 })
 
 test('README matching requires bounded tokens, not partial version prefixes', () => {
-  assert.equal(hasBoundedToken('DSH `0.2.2-rc.3`', '0.2.2'), false)
-  assert.equal(hasBoundedToken('DSH `0.2.2`', '0.2.2'), true)
-  assert.equal(hasBoundedToken('range `>=0.2.2-rc.1 <0.3.0`', '>=0.2.2-rc.1 <0.3.0'), true)
+  assert.equal(hasBoundedToken('DSH `0.4.0-rc.2`', '0.4.0'), false)
+  assert.equal(hasBoundedToken('DSH `0.4.0`', '0.4.0'), true)
+  assert.equal(hasBoundedToken('range `>=0.4.0-rc.2 <0.5.0`', '>=0.4.0-rc.2 <0.5.0'), true)
 })
 
 test('dshReleases metadata validation rejects unknown verdicts and bad semver', () => {
@@ -113,12 +114,12 @@ test('dshReleases metadata validation rejects unknown verdicts and bad semver', 
 })
 
 test('README drift rejects a missing exact latest release even when an rc suffix exists', () => {
-  const fixture = makeDriftFixture({ releases: { '0.2.2': 'compatible' } })
+  const fixture = makeDriftFixture({ releases: { '0.4.0': 'compatible' } })
   try {
     const result = checkCompatibilityDrift(fixture)
     assert.ok(
       result.errors.some((err) =>
-        err.includes('does not mention latest verified DSH release "0.2.2"'),
+        err.includes('does not mention latest verified DSH release "0.4.0"'),
       ),
       `expected latest-release README error, got: ${result.errors.join('; ')}`,
     )

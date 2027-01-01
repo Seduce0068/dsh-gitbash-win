@@ -1,4 +1,12 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>Seduce0068/workflows"]
+  "extends": ["github>Seduce0068/workflows"],
+  "packageRules": [
+    {
+      "description": "@deepseek-ai/dsh は latest dist-tag がプレリリース（rc）の場合も含め常に最新へ追従する",
+      "matchPackageNames": ["@deepseek-ai/dsh"],
+      "ignoreUnstable": false,
+      "minimumReleaseAge": "0 days"
+    }
+  ]
 }

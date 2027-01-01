@@ -1,0 +1,110 @@
+name: dsh-upstream-watch
+
+# Automatically detect new @deepseek-ai/dsh `latest` releases on npm, run
+# unit + Linux E2E compatibility probes against the new release, and open a
+# deduplicated tracking issue so this plugin never drifts behind upstream DSH.
+on:
+  schedule:
+    # Daily at 06:00 JST (21:00 UTC)
+    - cron: "0 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dsh-upstream-watch
+  cancel-in-progress: true
+
+jobs:
+  check-upstream:
+    name: Check latest @deepseek-ai/dsh compatibility
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Compare npm @deepseek-ai/dsh latest with package.json dshReleases
+        id: check
+        run: |
+          set -euo pipefail
+          latest="$(npm view @deepseek-ai/dsh dist-tags.latest)"
+          if [ -z "$latest" ]; then
+            echo "::error::Failed to resolve @deepseek-ai/dsh dist-tags.latest"
+            exit 1
+          fi
+          declared="$(node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const rels = pkg?.dsh?.compatibility?.dshReleases || {};
+            process.stdout.write(Object.prototype.hasOwnProperty.call(rels, process.argv[1]) ? "true" : "false");
+          ' "$latest")"
+          echo "latest=${latest}" >> "$GITHUB_OUTPUT"
+          echo "already_declared=${declared}" >> "$GITHUB_OUTPUT"
+          echo "npm latest=${latest}, already_declared=${declared}"
+
+      - name: Probe new @deepseek-ai/dsh release (unit + Linux Web host E2E)
+        if: steps.check.outputs.already_declared != 'true'
+        id: probe
+        env:
+          LATEST_DSH: ${{ steps.check.outputs.latest }}
+        run: |
+          set +e
+          npm install --global --no-audit --no-fund "@deepseek-ai/dsh@${LATEST_DSH}"
+          install_rc=$?
+          unit_rc=1
+          e2e_rc=1
+          if [ "$install_rc" -eq 0 ]; then
+            dsh --version
+            DSH_GITBASH_ALLOW_HOST_VERSION_MISMATCH=1 node --test test/*.test.mjs
+            unit_rc=$?
+            rustc --edition 2021 -D warnings test/e2e.rs -o "$RUNNER_TEMP/e2e-rs"
+            compile_rc=$?
+            if [ "$compile_rc" -eq 0 ]; then
+              DSH_GITBASH_ALLOW_HOST_VERSION_MISMATCH=1 "$RUNNER_TEMP/e2e-rs"
+              e2e_rc=$?
+            fi
+          fi
+          echo "install_rc=${install_rc}" >> "$GITHUB_OUTPUT"
+          echo "unit_rc=${unit_rc}" >> "$GITHUB_OUTPUT"
+          echo "e2e_rc=${e2e_rc}" >> "$GITHUB_OUTPUT"
+
+      - name: Open tracking issue for undeclared DSH release
+        if: steps.check.outputs.already_declared != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST_DSH: ${{ steps.check.outputs.latest }}
+          INSTALL_RC: ${{ steps.probe.outputs.install_rc }}
+          UNIT_RC: ${{ steps.probe.outputs.unit_rc }}
+          E2E_RC: ${{ steps.probe.outputs.e2e_rc }}
+        run: |
+          set -euo pipefail
+          title="chore(dsh): track upstream @deepseek-ai/dsh@${LATEST_DSH}"
+          existing="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq 'length')"
+          if [ "$existing" -gt 0 ]; then
+            echo "Tracking issue already open for ${LATEST_DSH}; skipping."
+            exit 0
+          fi
+          gh issue create \
+            --title "$title" \
+            --body "$(cat <<EOF
+          Upstream \`@deepseek-ai/dsh\` published \`${LATEST_DSH}\` on the \`latest\` dist-tag, which is not yet declared in \`package.json\` (\`dsh.compatibility.dshReleases\`).
+
+          ## Automated Linux Probe Results
+          - \`npm install -g @deepseek-ai/dsh@${LATEST_DSH}\`: exit \`${INSTALL_RC}\`
+          - \`node --test test/*.test.mjs\`: exit \`${UNIT_RC}\`
+          - Linux Web host E2E (\`test/e2e.rs\`): exit \`${E2E_RC}\`
+
+          ## Next Steps
+          Follow \`docs/updating-dsh.md\` to update \`package.json\`, \`test/compat-matrix.test.mjs\`, docs, and \`SHA256SUMS\`, then verify \`windows-smoke\` CI passes.
+          EOF
+          )"

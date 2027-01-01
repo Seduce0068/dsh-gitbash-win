@@ -5,7 +5,7 @@ Repository instructions for `dsh-gitbash-win` (`AGPL-3.0-or-later`).
 ## Overview
 
 Additive DeepSeek Harness (DSH) plugin that mounts Git for Windows `bash` as
-an agent shell on Windows (`>=0.2.2-rc.1 <0.3.0`, Node.js `>=24.9.0`, ESM).
+an agent shell on Windows (`>=0.4.0-rc.2 <0.5.0`, Node.js `>=24.9.0`, ESM).
 The official PowerShell executor (`dsh-pwsh-sandbox`), `pwsh` tool, and base
 bundle entries remain untouched.
 
