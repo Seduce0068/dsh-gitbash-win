@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- DSH 本体の対象バージョンを `0.4.0-rc.2`（`>=0.4.0-rc.2 <0.5.0`）へ追従（`package.json` / CI / ドキュメント / `SHA256SUMS`）。
+- 再発防止として `renovate.json` で `@deepseek-ai/dsh` のプレリリース追従（`ignoreUnstable: false`）を有効化し、日次で npm `latest` を実測検証・起票する `.github/workflows/dsh-upstream-watch.yml` を追加。
+- Windows 環境での改行コード統一のため `.gitattributes`（`* text=auto eol=lf`）を追加。
+
+
 ### Added
 
 - `scripts/check.rs` / `test/e2e.rs` / `test/e2e-windows.rs`: 既存の

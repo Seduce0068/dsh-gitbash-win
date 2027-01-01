@@ -34,7 +34,7 @@
   "license": "AGPL-3.0-or-later",
   "engines": {
     "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.1 <0.3.0"
+    "dsh": ">=0.4.0-rc.2 <0.5.0"
   },
   "dsh": {
     "bundle": {
@@ -49,16 +49,14 @@
       "platform": "web"
     },
     "compatibility": {
-      "dsh": ">=0.2.2-rc.1 <0.3.0",
+      "dsh": ">=0.4.0-rc.2 <0.5.0",
       "dshReleases": {
-        "0.2.2-rc.1": "compatible",
-        "0.2.2-rc.2": "compatible",
-        "0.2.2-rc.3": "compatible"
+        "0.4.0-rc.2": "compatible"
       }
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.3.0"
+    "@deepseek-ai/dsh": ">=0.4.0-rc.2 <0.5.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh": {
