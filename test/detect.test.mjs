@@ -77,6 +77,7 @@ function stubProbe(acceptedPaths, { system = 'MINGW64_NT-10.0-22631', version = 
 test('expandHomePath expands a leading ~ and strips surrounding quotes', () => {
   assert.equal(expandHomePath('~/init.sh', '/home/u'), '/home/u/init.sh')
   assert.equal(expandHomePath('~\\init.sh', 'C:\\Users\\u'), 'C:\\Users\\u\\init.sh')
+  assert.equal(expandHomePath('~/dsh-gitbash-init.sh', 'C:\\Users\\u'), 'C:\\Users\\u\\dsh-gitbash-init.sh')
   assert.equal(expandHomePath('~', '/home/u'), '/home/u')
   assert.equal(expandHomePath('  "~/my init.sh"  ', '/home/u'), '/home/u/my init.sh')
   assert.equal(expandHomePath("'~/quoted.sh'", '/home/u'), '/home/u/quoted.sh')
@@ -689,7 +690,7 @@ test('an explicitly configured MSYS bash is accepted with a warning', async () =
   assert.match(String(result.warning), /not Git for Windows/)
 })
 
-test('a memoized success is revalidated and replaced when the executable disappears', async () => {
+test('a memoized success is revalidated and replaced when the executable disappears', { skip: process.platform === 'win32' ? 'POSIX host assumption: real Windows detects Git Bash' : false }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-detect-revalidate-'))
   const file = join(dir, 'bash.exe')
   await writeFile(file, '#!/bin/sh\n')

@@ -386,7 +386,7 @@ test('sandboxFallback "unconfined" runs directly, labels enforcement, and warns 
   assert.equal(warnings.length, 1, 'the explicit fallback warning is emitted once per executor')
 })
 
-test('withInitScript merges BASH_ENV into dshEnv and leaves the spec otherwise untouched', async () => {
+test('withInitScript merges BASH_ENV into dshEnv and leaves the spec otherwise untouched', { skip: process.platform === 'win32' ? 'POSIX host assumption: real Windows detects Git Bash' : false }, async () => {
   const { shell } = await makeHarness({ executorConfig: { initScript: '~/dsh-gitbash-init.sh' } })
   const spec = shell.resolve({ command: 'echo init' })
   const request = { ...spec, dshEnv: { DSH_SESSION_ID: 'session-1' } }
@@ -414,7 +414,7 @@ test('initScript really sources through BASH_ENV before the command runs', { ski
   }
 })
 
-test('a missing Git Bash fails closed with the documented message and no fallback', async () => {
+test('a missing Git Bash fails closed with the documented message and no fallback', { skip: process.platform === 'win32' ? 'POSIX host assumption: real Windows detects Git Bash' : false }, async () => {
   const missing = IS_WINDOWS
     ? 'C:\\definitely\\not\\installed\\git\\bin\\bash.exe'
     : '/definitely/not/installed/git/bin/bash.exe'
@@ -429,7 +429,7 @@ test('a missing Git Bash fails closed with the documented message and no fallbac
   })
 })
 
-test('the missing-Git-Bash message follows the interface mode (ADR-005)', async () => {
+test('the missing-Git-Bash message follows the interface mode (ADR-005)', { skip: process.platform === 'win32' ? 'POSIX host assumption: real Windows detects Git Bash' : false }, async () => {
   const missing = IS_WINDOWS
     ? 'C:\\definitely\\not\\installed\\git\\bin\\bash.exe'
     : '/definitely/not/installed/git/bin/bash.exe'
