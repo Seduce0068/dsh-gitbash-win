@@ -308,7 +308,18 @@ try {
   if (!(await action('save').count())) await fail('missing action [data-action="save"]')
   log('detection panel and four fields are rendered')
 
-  await field('timeoutMs').fill(timeoutMs)
+  // Dismiss a late-rendering Preview Notice modal if it appeared during boot.
+  await dismissNotice(page)
+  // Wait for the Save button to accept the edit; if the initial config snapshot
+  // finishes loading right as fill() runs, useEffect resets draft to the host
+  // default (120000), so re-apply fill() until inputValue matches and Save is enabled.
+  await waitFor(page, async () => {
+    await dismissNotice(page)
+    if ((await field('timeoutMs').inputValue()) !== timeoutMs) {
+      await field('timeoutMs').fill(timeoutMs)
+    }
+    return !(await action('save').isDisabled())
+  }, 15000, `Save button enabled for timeoutMs=${timeoutMs}`)
   await domClick(page, buttonByAction('save'), 'Save')
   await waitFor(page, async () => /Saved|保存しました/.test(await card.innerText()), 15000, 'saved feedback')
   await waitFor(page, () => (existsSync(patchFile) && readFileSync(patchFile, 'utf8').includes(`timeoutMs: ${timeoutMs}`)), 20000, `profile patch timeoutMs: ${timeoutMs}`)
