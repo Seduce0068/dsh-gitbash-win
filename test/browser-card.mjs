@@ -213,17 +213,36 @@ async function closeSettings(page) {
   await page.waitForTimeout(500)
 }
 
+/** Selector matching the Git Bash plugin entry across DSH 0.4 MyPluginsWorkspace and legacy card grid. */
+const GIT_BASH_ENTRY_SELECTOR = '[data-plugin-item="gitbash-win"] button, button[aria-label="Git Bash"], button[aria-label="View Git Bash"]'
+
 /** Navigate the sidebar to the Plugins page. */
 async function openPluginsPage(page) {
   const aria = (await page.evaluate(() => document.querySelector('button[aria-label="Plugins"]') !== null)) ? 'Plugins' : 'プラグイン'
   await domClick(page, buttonByAria(aria), `sidebar ${aria}`)
-  await page.waitForSelector('button[aria-label="View Git Bash"]', { timeout: 20000 })
+  // DSH 0.4 renders MyPluginsWorkspace with collapsible groups; filtering via
+  // the searchbox expands matching entries when collapsed.
+  try {
+    await page.waitForSelector(GIT_BASH_ENTRY_SELECTOR, { timeout: 10000 })
+  } catch {
+    const searchbox = page.locator('input[role="searchbox"]').first()
+    if (await searchbox.count()) {
+      await searchbox.fill('Git Bash')
+    }
+    await page.waitForSelector(GIT_BASH_ENTRY_SELECTOR, { timeout: 15000 })
+  }
   await page.waitForTimeout(300)
 }
 
 /** Open the Git Bash settings card page. */
 async function openGitBashCard(page) {
-  await domClick(page, buttonByAria('View Git Bash'), 'View Git Bash')
+  const clicked = await page.evaluate((selector) => {
+    const el = document.querySelector(selector)
+    if (!el) return false
+    el.click()
+    return true
+  }, GIT_BASH_ENTRY_SELECTOR)
+  if (!clicked) await fail('Git Bash entry button not found')
   await page.waitForSelector('[data-plugin="dsh-gitbash-win"]', { timeout: 20000 })
   await page.waitForTimeout(500)
 }
